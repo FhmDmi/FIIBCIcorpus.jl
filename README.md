@@ -10,8 +10,7 @@ and P300 paradigms, annotated and curated for research purposes in [NY format](h
 
 It provides:
 - a web-based GUI to download the databases of the corpus from [Zenodo](https://zenodo.org/);
-- tools to inspect the databases and select the sessions meeting given inclusion criteria (paradigm, classes, minimum number of trials, metadata);
-- file system utilities.
+- tools to inspect the databases and select the sessions meeting given inclusion criteria (paradigm, classes, minimum number of trials, metadata).
 
 The NY files are then read and processed with **Eegle**, which depends on **FIIBCIcorpus** and re-exports it.
 
