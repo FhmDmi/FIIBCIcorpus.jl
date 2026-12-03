@@ -676,6 +676,12 @@ wherein the `InfoDB.files` field lists the included sessions only.
     omit this argument; **FIIBCIcorpus** will automatically search within the FII BCI Corpus directory — see [`corpusDir`](@ref FIIBCIcorpus.DownloadFII.corpusDir).
     If the corpus is not found there, you are asked whether to launch the download GUI.
 
+!!! note "New versions of the corpus"
+    Once per Julia session and folder, `selectDB` warns if a new version of the selected databases of the FII BCI corpus
+    is available on Zenodo, or if their version is unknown because they have been downloaded with a version of **FIIBCIcorpus**
+    earlier than 0.1.3 — see [`downloadDB`](@ref FIIBCIcorpus.DownloadFII.downloadDB). Zenodo is queried only if the version
+    of the selected databases has been recorded, with a timeout of 5 seconds; nothing is reported if it cannot be reached.
+
 - `paradigm`: the BCI paradigm to be used. Supported paradigms at this time are `:P300` and `:MI`.
 
 **Optional Keyword Arguments**
@@ -815,6 +821,7 @@ $(join(oldDirs, "
     end
 
     selectedDB = InfoDB[]
+    selectedDirs = String[]
     all_cLabels = Set{String}()
     n_class_match = 0
     # Database-level filtering information collection structure
@@ -867,6 +874,7 @@ $(join(oldDirs, "
         end
         
         push!(selectedDB, info)
+        push!(selectedDirs, dbDir)
     end
 
     if isempty(selectedDB)
@@ -877,6 +885,10 @@ $(join(oldDirs, "
                 (!isempty(all_cLabels) ? ".\nAll available classes: " * join(sort(collect(all_cLabels)), ", ") : ""))
         end
     end
+
+    # once per Julia session, warn if a new version of the selected databases of the FII BCI corpus is available
+    versionMsg = FIIBCIcorpus.DownloadFII._checkVersions(corpusdir, paradigm, basename.(selectedDirs))
+    isnothing(versionMsg) || @warn "FIIBCIcorpus.Database, function `selectDB`: $versionMsg"
 
     # Show filtering results
     if !isempty(db_filtering_info)

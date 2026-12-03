@@ -62,8 +62,23 @@ In this case, the folder must be passed explicitly as argument `corpusdir` to fu
     The folder selection window may open minimized. Check the task bar if you don't see it.
 
 If the **Overwrite existing data** check box is not checked (default), the databases will be downloaded only if a folder with the same name
-does not exist already. If you have previously downloaded the corpus and you want to update to a new version, check this box:
+does not exist already, or if a new version of the database is available (see below). If this box is checked,
 the folders of the selected databases (only) are removed and downloaded again.
+
+**Versions of the corpus**
+
+New versions of the corpus are published on Zenodo when databases are corrected or added.
+Each time databases are downloaded, the version of their ZIP archive (Zenodo record version, publication date and MD5 checksum)
+is recorded in file *corpus_version.json* of the paradigm folder (e.g., `FII_BCI_Corpus/MI/corpus_version.json`).
+The GUI compares it with the latest version on Zenodo: the status of the databases that have changed since they were downloaded
+is *⚠️ new version*, and they are replaced when they are selected and **Download Now** is pressed, even if
+**Overwrite existing data** is not checked. Since the comparison is made database by database, only the databases that have changed are downloaded again.
+The licenses are updated in the same way.
+
+The databases downloaded with a version of **FIIBCIcorpus** earlier than 0.1.3 have no recorded version (status *✓ (version unknown)*):
+download them again with **Overwrite existing data** checked to record their version.
+[`selectDB`](@ref FIIBCIcorpus.Database.selectDB) also warns about the selected databases with a new or unknown version,
+once per Julia session.
 
 !!! warning "Corpus downloaded before December 2026"
     The databases have been renamed in the version of the corpus published in December 2026
@@ -103,6 +118,7 @@ the MI databases, "https://zenodo.org/records/17250465" for the P300 databases).
 All ZIP archives of the record are downloaded and extracted into folder `dest` (the *homedir* by default),
 as in the GUI: each database is extracted in its own folder, the ZIP archives are removed, the databases
 whose folder exists already in `dest` are skipped and up to `nDownloads` databases are downloaded at the same time.
+The version of the downloaded archives is recorded in file *corpus_version.json* of folder `dest`.
 The other files of the record (e.g., documentation) are not downloaded. The archive *licenses.zip* of the record
 is extracted in folder *licenses*.
 

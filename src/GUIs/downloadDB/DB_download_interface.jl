@@ -11,24 +11,51 @@ include("db_catalog.jl")
 include("styles.jl")
 
 
-# Download URL and size in bytes of the zip archives of the latest version of the MI and P300 records,
-# read from the Zenodo API, as a dictionary (paradigm, archive name without ".zip") => (url, size).
+const _RecordFile = @NamedTuple{url::String, size::Int, version::_Version}
+
+# Version of an archive of a Zenodo record version `r` (parsed JSON), as recorded in `VERSION_FILE`
+_version(r, file) = (record = Int(r["id"]), published = String(r["metadata"]["publication_date"]),
+                     md5 = replace(String(file["checksum"]), "md5:" => ""))
+
+# Download URL, size in bytes and version of the zip archives of the latest version of the records of `paradigms`,
+# read from the Zenodo API, as a dictionary (paradigm, archive name without ".zip") => (url, size, version).
 # The URLs given by Zenodo are percent-encoded (the names hold spaces and parentheses).
-# A record that cannot be read (e.g., offline) is missing from the dictionary.
-function _recordFiles()
-    files = Dict{Tuple{Symbol, String}, @NamedTuple{url::String, size::Int}}()
+# A record that cannot be read (e.g., offline, or no answer within `timeout` seconds) is missing from the dictionary.
+# `Downloads` is used rather than HTTP, whose timeout keywords differ between HTTP 1 and 2.
+function _recordFiles(paradigms = (:MI, :P300); timeout::Real = Inf, verbose::Bool = true)
+    files = Dict{Tuple{Symbol, String}, _RecordFile}()
     for (paradigm, record) ∈ ((:MI, MI_RECORD), (:P300, P300_RECORD))
+        paradigm ∈ paradigms || continue
         try
-            resp = HTTP.get(record)
-            for f ∈ JSON.parse(String(resp.body))["files"]
+            r = JSON.parse(String(take!(Downloads.download(record, IOBuffer(); timeout))))
+            for f ∈ r["files"]
                 endswith(f["key"], ".zip") || continue
-                files[(paradigm, replace(f["key"], r"\.zip$" => ""))] = (url = f["links"]["self"], size = f["size"])
+                files[(paradigm, replace(f["key"], r"\.zip$" => ""))] = (url = f["links"]["self"], size = f["size"], version = _version(r, f))
             end
         catch e
-            @warn "FIIBCIcorpus.DownloadFII, function downloadDB: the $(paradigm) record could not be read from Zenodo" exception = e
+            verbose && @warn "FIIBCIcorpus.DownloadFII, function downloadDB: the $(paradigm) record could not be read from Zenodo" exception = e
         end
     end
     return files
+end
+
+# Latest versions of the archives of the record of `paradigm` (name => version), from the files of `_recordFiles`
+_latestVersions(files, paradigm) = Dict{String, _Version}(n => f.version for ((p, n), f) ∈ files if p == paradigm)
+_latestVersions(paradigm::Symbol; timeout::Real = 5) = _latestVersions(_recordFiles((paradigm,); timeout, verbose = false), paradigm)
+
+# Status of a database in the destination folder, shown in the GUI table
+_stateText(state::Symbol) = state == :absent ? "" : state == :outdated ? "⚠️ new version" :
+                            state == :unknown ? "✓ (version unknown)" : "✓ (present)"
+
+# Remove the folders of the databases (or licenses) among `names` in folder `dir` with a newer version on Zenodo,
+# so that they are downloaded again. Return the names of the removed folders.
+function _removeOutdated!(dir, names, latest)
+    outdated = _dbNames(names, :outdated, dir, _readVersions(dir), latest)
+    for n ∈ outdated
+        println("A new version of $(n) is available: removing $(joinpath(dir, n))")
+        rm(joinpath(dir, n); force = true, recursive = true)
+    end
+    return outdated
 end
 
 # Warn that `folders` come from a version of the corpus published before December 2026.
@@ -65,7 +92,7 @@ function _downloadDB(; nDownloads::Int = 4)
     app = App() do session
 
         # URL and size of the archives, read from Zenodo without delaying the rendering
-        files = Observable(Dict{Tuple{Symbol, String}, @NamedTuple{url::String, size::Int}}())
+        files = Observable(Dict{Tuple{Symbol, String}, _RecordFile}())
         @async files[] = _recordFiles()
         _size(fs, db) = haskey(fs, (db.paradigm, db.name)) ? fs[(db.paradigm, db.name)].size : nothing
 
@@ -76,6 +103,15 @@ function _downloadDB(; nDownloads::Int = 4)
         running  = Observable(false)
         message  = Observable("")
         oldMessage = Observable("")
+        versionMessage = Observable("")
+        # warning about the databases `dbs` in folder `dest` with a new or unknown version
+        function setVersionMessage(dbs, dest, fs)
+            latest = isempty(dbs) ? Dict{String, _Version}() : _latestVersions(fs, first(dbs).paradigm)
+            msg = _versionMessage(dest, [db.name for db ∈ dbs], _readVersions(dest), latest;
+                                  update = "They are replaced if selected when pressing \"Download Now\".",
+                                  redownload = "Check \"Overwrite existing data\" to download them again and record their version.")
+            versionMessage[] = isnothing(msg) ? "" : join(("⚠️ " * uppercasefirst(l) for l ∈ split(msg, '\n')), "\n")
+        end
         totalProgress = Observable(0.0)
         totalText     = Observable("")
 
@@ -173,7 +209,11 @@ function _downloadDB(; nDownloads::Int = 4)
                     end
                 end
             else
-                @info "Overwrite disabled — keeping existing data."
+                @info "Overwrite disabled — keeping existing data, except the databases with a new version."
+            end
+            # the selected databases and the licenses with a new version on Zenodo are replaced, also without Overwrite
+            for p ∈ paradigms
+                _removeOutdated!(basepath(p), [[db.name for db ∈ dbs if db.paradigm == p]; LICENSES], _latestVersions(fs, p))
             end
             _warnOldFolders(reduce(vcat, (_oldFolders(basepath(p)) for p ∈ paradigms)))
 
@@ -187,10 +227,9 @@ function _downloadDB(; nDownloads::Int = 4)
             missingDBs = [db.name for db ∈ dbs if !haskey(fs, (db.paradigm, db.name))]
             isempty(missingDBs) || @warn "FIIBCIcorpus.DownloadFII, function downloadDB: the following databases are not in the Zenodo record and are not downloaded: $(join(missingDBs, ", "))"
             # the licenses of the databases of a paradigm are always downloaded with them
-            jobs = [[_Job(db.name, fs[(db.paradigm, db.name)].url, basepath(db), fs[(db.paradigm, db.name)].size)
-                     for db ∈ dbs if haskey(fs, (db.paradigm, db.name))];
-                    [_Job(LICENSES, fs[(p, LICENSES)].url, basepath(p), fs[(p, LICENSES)].size)
-                     for p ∈ paradigms if haskey(fs, (p, LICENSES))]]
+            job(p, name) = (f = fs[(p, name)]; _Job(name, f.url, basepath(p), f.size, f.version))
+            jobs = [[job(db.paradigm, db.name) for db ∈ dbs if haskey(fs, (db.paradigm, db.name))];
+                    [job(p, LICENSES) for p ∈ paradigms if haskey(fs, (p, LICENSES))]]
             running[] = true
             message[] = "Downloading in $(joinpath(root[], CORPUS_DIR))…"
 
@@ -209,6 +248,7 @@ function _downloadDB(; nDownloads::Int = 4)
                 message[] = istaskfailed(task) ? "✗ The download has been interrupted (see the REPL)." :
                             nFailed > 0 || licFailed ? "⚠️ Download terminated, failed for $(nFailed) database(s)$(licFailed ? " and for the licenses" : "") (see the REPL)." :
                             "✓ Download terminated."
+                setVersionMessage(filtered[], destination[], files[])
                 running[] = false
             end
         end
@@ -224,12 +264,16 @@ function _downloadDB(; nDownloads::Int = 4)
         # Formats the filtered database list into a styled Bonito dashboard table.
         displayList = map(filtered, files, destination) do dbs, fs, dest
             # the status of the databases not being downloaded reflects the destination folder
+            # and the version recorded there, compared with the latest version on Zenodo (if already read)
+            here = _readVersions(dest)
+            latest = isempty(dbs) ? Dict{String, _Version}() : _latestVersions(fs, first(dbs).paradigm)
             if !running[]
                 for db ∈ dbs
-                    status[db.name][] = isdir(joinpath(dest, db.name)) ? "✓ (present)" : ""
+                    status[db.name][] = _stateText(_dbState(dest, db.name, here, latest))
                     progress[db.name][] = 0.0
                 end
             end
+            setVersionMessage(dbs, dest, fs)
             old = _oldFolders(dest)
             oldMessage[] = isempty(old) ? "" :
                 "⚠️ Folders of a previous version of the corpus found in the destination folder ($(join(basename.(old), ", "))): they are ignored by selectDB. Checking \"Overwrite existing data\" before downloading is strongly recommended: it deletes them."
@@ -275,6 +319,7 @@ function _downloadDB(; nDownloads::Int = 4)
                 D.Card(D.FlexCol(D.Title("Database options"), dropdown, mintrials, checkbox_widgets,
                                  "Destination folder: ", DOM.div(destination; style = path_style), path_button,
                                  overwrite_checkbox, DOM.div(oldMessage; style = warning_style),
+                                 DOM.div(versionMessage; style = warning_style),
                                  download_button, DOM.div(message; style = message_style))),
                 D.Card(D.FlexCol(D.Title("Selected Databases "),
                                  DOM.div(selectionSummary),
@@ -318,7 +363,8 @@ function _downloadDB(url::String, dest::String = homedir(); nDownloads::Int = 4)
     others = [file["key"] for file ∈ meta["files"] if !isZip(file)]
     isempty(others) || @info "The following files are not zip archives and are not downloaded: $(join(others, ", "))"
 
-    jobs = [_Job(replace(file["key"], r"\.zip$" => ""), file["links"]["self"], dest, file["size"])
+    # the version of the archives is recorded in `dest` (see `_runJobs!`)
+    jobs = [_Job(replace(file["key"], r"\.zip$" => ""), file["links"]["self"], dest, file["size"], _version(meta, file))
             for file ∈ meta["files"] if isZip(file)]
 
     @info "Starting the download of the FII BCI Corpus"

@@ -189,6 +189,71 @@ end
 end
 
 
+@testset "versions of the databases" begin
+    v(record, md5) = (record = record, published = "2026-12-02", md5 = md5)
+
+    # version of an archive read from a Zenodo record version (parsed JSON)
+    r = Dict("id" => 24752686, "metadata" => Dict("publication_date" => "2026-12-02"))
+    @test DF._version(r, Dict("checksum" => "md5:abc123")) == v(24752686, "abc123")
+
+    # version file: round trip, missing or unreadable file
+    dir = mktempdir()
+    @test isempty(DF._readVersions(dir))
+    versions = Dict("A-None" => v(1, "a"), "B-Train" => v(1, "b"))
+    DF._writeVersions(dir, versions)
+    @test DF._readVersions(dir) == versions
+    bad = mktempdir()
+    write(joinpath(bad, DF.VERSION_FILE), "not json")
+    @test (@test_logs (:warn, r"cannot be read") DF._readVersions(bad)) == Dict{String, DF._Version}()
+
+    # state of each database: present databases are compared with the latest versions by md5
+    foreach(n -> mkpath(joinpath(dir, n)), ("A-None", "B-Train", "C-None", "D-None"))
+    here = DF._readVersions(dir)
+    latest = Dict("A-None" => v(2, "a"), "B-Train" => v(2, "b2"))
+    @test DF._dbState(dir, "A-None", here, latest) == :uptodate   # same archive in the new record version
+    @test DF._dbState(dir, "B-Train", here, latest) == :outdated
+    @test DF._dbState(dir, "C-None", here, latest) == :unknown    # downloaded before the versions were recorded
+    @test DF._dbState(dir, "E-None", here, latest) == :absent
+    @test DF._dbState(dir, "A-None", here, Dict{String, DF._Version}()) == :present  # Zenodo not reachable
+    @test DF._stateText.((:absent, :uptodate, :present, :outdated, :unknown)) ==
+          ("", "✓ (present)", "✓ (present)", "⚠️ new version", "✓ (version unknown)")
+
+    msg = DF._versionMessage(dir, ["A-None", "B-Train", "C-None", "E-None"], here, latest; update = "UPDATE")
+    @test occursin("new version of the following databases of the FII BCI corpus is available: B-Train. UPDATE", msg)
+    @test occursin("version of the following databases of the FII BCI corpus is unknown, since they have been downloaded before their version was recorded: C-None.", msg)
+    @test DF._versionMessage(dir, ["A-None", "E-None"], here, latest; update = "") === nothing
+
+    # only the outdated folders are removed
+    @test DF._removeOutdated!(dir, ["A-None", "B-Train", "C-None"], latest) == ["B-Train"]
+    @test !isdir(joinpath(dir, "B-Train")) && isdir(joinpath(dir, "A-None")) && isdir(joinpath(dir, "C-None"))
+
+    # selectDB check: only the databases of the corpus, once per folder and Julia session; Zenodo is not queried
+    # when no version has been recorded for them
+    corpus = mktempdir()
+    foreach(n -> mkpath(joinpath(corpus, n)), ("AlexMI-None", "MyDB"))
+    @test occursin("unknown, since they have been downloaded before their version was recorded: AlexMI-None.",
+                   DF._checkVersions(corpus, :MI, ["AlexMI-None", "MyDB"]))
+    @test DF._checkVersions(corpus, :MI, ["AlexMI-None", "MyDB"]) === nothing
+    @test DF._checkVersions(mktempdir(), :MI, ["MyDB"]) === nothing
+end
+
+
+@testset "_runJobs! records the versions" begin
+    src, dest = mktempdir(), mktempdir()
+    for name ∈ ("DB1", "DB2")
+        writeZip(joinpath(src, name * ".zip"), Dict("$name/data.txt" => name))
+    end
+    v(md5) = (record = 2, published = "2026-12-02", md5 = md5)
+    # a version recorded by a previous download is kept
+    DF._writeVersions(dest, Dict("DB0" => (record = 1, published = "2026-07-29", md5 = "m0")))
+    jobs = [DF._Job("DB1", fileURL(joinpath(src, "DB1.zip")), dest, 0, v("m1")),
+            DF._Job("DB2", fileURL(joinpath(src, "DB2.zip")), dest),                       # version unknown
+            DF._Job("Missing", fileURL(joinpath(src, "Missing.zip")), dest, 0, v("m3"))]  # download fails
+    DF._runJobs!(jobs; verbose = false)
+    @test DF._readVersions(dest) == Dict("DB0" => (record = 1, published = "2026-07-29", md5 = "m0"), "DB1" => v("m1"))
+end
+
+
 @testset "_statusText and _fmtSize" begin
     job = DF._Job("DB", "file:///DB.zip", mktempdir(), 200)
     @test DF._statusText(job) == "queued"

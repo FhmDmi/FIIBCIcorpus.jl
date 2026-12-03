@@ -27,6 +27,14 @@ const P300_RECORD = "https://zenodo.org/api/records/17250465/versions/latest"
 # Each record also holds `licenses.zip`, extracted in folder `licenses` next to the databases of the paradigm.
 const LICENSES = "licenses"
 
+# File written next to the downloaded databases (e.g., in `FII_BCI_Corpus/MI`), recording the Zenodo version of each
+# database: id and publication date of the record version, md5 checksum of the zip archive. The records have no
+# version number, while an archive keeps its checksum in a new version if the database has not changed,
+# so that the checksum tells which databases have been updated.
+const VERSION_FILE = "corpus_version.json"
+
+const _Version = @NamedTuple{record::Int, published::String, md5::String}
+
 # Available MI and P300 class labels in the corpus.
 const MI_CLASSES = ["left_hand", "right_hand", "feet", "rest", "both_hands", "tongue"] # order of the standardized labels of `Eegle.readNY`
 const P300_CLASSES = ["target", "nontarget"]
@@ -91,6 +99,64 @@ function _oldFolders(dir::AbstractString)
     return [joinpath(dir, f) for f ∈ readdir(dir) if f ∈ old && isdir(joinpath(dir, f))]
 end
 
+# Versions recorded in folder `dir` (database name => version); empty if there is no version file or it cannot be read
+function _readVersions(dir::AbstractString)
+    file = joinpath(dir, VERSION_FILE)
+    isfile(file) || return Dict{String, _Version}()
+    try
+        return Dict{String, _Version}(String(k) => (record = Int(v["record"]), published = String(v["published"]), md5 = String(v["md5"]))
+                                      for (k, v) ∈ JSON.parsefile(file))
+    catch e
+        @warn "FIIBCIcorpus.DownloadFII: the version file $(file) cannot be read and is ignored" exception = e
+        return Dict{String, _Version}()
+    end
+end
+
+_writeVersions(dir::AbstractString, versions) =
+    write(joinpath(dir, VERSION_FILE), JSON.json(Dict(k => Dict("record" => v.record, "published" => v.published, "md5" => v.md5)
+                                                      for (k, v) ∈ versions)))
+
+# State of database (or licenses) `name` in folder `dir`, given the versions recorded there (`here`) and the latest
+# versions on Zenodo (`latest`, empty if unknown): `:absent`, `:unknown` (downloaded before the versions were recorded),
+# `:present` (the latest version is not known), `:uptodate` or `:outdated`.
+function _dbState(dir, name, here, latest)
+    isdir(joinpath(dir, name)) || return :absent
+    haskey(here, name) || return :unknown
+    haskey(latest, name) || return :present
+    return here[name].md5 == latest[name].md5 ? :uptodate : :outdated
+end
+
+_dbNames(names, state, dir, here, latest) = [n for n ∈ names if _dbState(dir, n, here, latest) == state]
+
+# Text warning about the databases `names` in folder `dir` with a newer version on Zenodo or with an unknown version,
+# or `nothing`. `update` tells how to update the outdated databases, `redownload` how to record the unknown versions.
+function _versionMessage(dir, names, here, latest; update,
+                         redownload = "To know whether they are up to date, download them again with `downloadDB()`, checking \"Overwrite existing data\".")
+    outdated, unknown = _dbNames(names, :outdated, dir, here, latest), _dbNames(names, :unknown, dir, here, latest)
+    msg = String[]
+    isempty(outdated) || push!(msg, "a new version of the following databases of the FII BCI corpus is available: $(join(outdated, ", ")). $update")
+    isempty(unknown) || push!(msg, "the version of the following databases of the FII BCI corpus is unknown, since they have been downloaded before their version was recorded: $(join(unknown, ", ")). $redownload")
+    return isempty(msg) ? nothing : join(msg, "\n")
+end
+
+# Folders already checked by `_checkVersions` in this Julia session
+const _CHECKED = Set{String}()
+
+# Warning about the databases of the FII BCI corpus among `names` in folder `dir` (paradigm `paradigm`) with a newer
+# version on Zenodo or an unknown version, or `nothing`. Each folder is checked once per Julia session.
+# Zenodo is queried only if versions have been recorded, with a short timeout; nothing is reported if it cannot be reached.
+function _checkVersions(dir, paradigm, names; timeout::Real = 5)
+    dir = normpath(abspath(dir))
+    dir ∈ _CHECKED && return nothing
+    push!(_CHECKED, dir)
+    catalog = Set(db.name for db ∈ DB_CATALOG)
+    names = [n for n ∈ names if n ∈ catalog]
+    here = _readVersions(dir)
+    latest = any(n -> haskey(here, n), names) ? _latestVersions(paradigm; timeout) : Dict{String, _Version}()
+    return _versionMessage(dir, names, here, latest;
+                           update = "Update them with `downloadDB()`: the selected databases with a new version are replaced when downloading.")
+end
+
 # Filters the database catalog according to paradigm, classes and/or minimum number of trials.
 function filterDB(
     paradigm::Union{Symbol, Nothing}=nothing;
@@ -125,10 +191,11 @@ struct _Job
     status   :: Threads.Atomic{Int}
     nowB     :: Threads.Atomic{Int}  # downloaded bytes
     totalB   :: Threads.Atomic{Int}  # size of the zip archive in bytes (0 if unknown)
+    version  :: Union{_Version, Nothing}  # Zenodo version of the archive, recorded once downloaded (nothing if unknown)
 end
 
-_Job(name, url, basepath, totalB = 0) =
-    _Job(name, url, basepath, Threads.Atomic{Int}(_QUEUED), Threads.Atomic{Int}(0), Threads.Atomic{Int}(totalB))
+_Job(name, url, basepath, totalB = 0, version = nothing) =
+    _Job(name, url, basepath, Threads.Atomic{Int}(_QUEUED), Threads.Atomic{Int}(0), Threads.Atomic{Int}(totalB), version)
 
 _finished(job::_Job) = job.status[] ∈ (_DONE, _FAILED, _SKIPPED)
 
@@ -246,6 +313,15 @@ function _runJobs!(jobs::Vector{_Job}; deleteZip::Bool = true, nDownloads::Int =
 
     @sync for job ∈ todo
         Threads.@spawn _runJob!(job, sem, deleteZip)
+    end
+
+    # record the version of the downloaded archives (written here, by a single task)
+    for dir ∈ unique(j.basepath for j ∈ todo)
+        done = [j for j ∈ todo if j.basepath == dir && j.status[] == _DONE && !isnothing(j.version)]
+        isempty(done) && continue
+        versions = _readVersions(dir)
+        foreach(j -> versions[j.name] = j.version, done)
+        _writeVersions(dir, versions)
     end
 
     if verbose

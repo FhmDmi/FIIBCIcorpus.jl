@@ -212,7 +212,8 @@ end
     foreach(f -> write(joinpath(root, "licenses", f), "license"), ("LICENSES.csv", "README.md", "Cattan2019/LICENSE.txt"))
     writeSession(joinpath(root, "Cattan-PC"), "subject_01_session_01"; database = "Cattan2019", paradigm = "P300",
                  subject = 1, subset = "PC", labels = p300, trialsperclass = tpc)
-    dbs = @test_logs (:warn, r"previous version.*Cattan-PC"s) match_mode = :any selectDB(root, :P300; summarize = false)
+    # databases of the corpus downloaded without version file: their version is unknown (warned once per session)
+    dbs = @test_logs (:warn, r"previous version.*Cattan-PC"s) (:warn, r"version.*unknown.*Cattan2019-Personal Computer \(PC\), bi2014a-None"s) match_mode = :any selectDB(root, :P300; summarize = false)
     @test Set((d.dbName, d.subset) for d ∈ dbs) == Set([("Cattan2019", "Personal Computer (PC)"), ("bi2014a", "None")])
     # the sessions of `discarded/` are not selected
     @test basename.(only(d for d ∈ dbs if d.dbName == "Cattan2019").files) == ["subject_01_session_01.npz", "subject_02_session_01.npz"]
