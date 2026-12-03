@@ -1,6 +1,6 @@
 name = "FIIBCIcorpus"
 uuid = "3c66b73d-d676-47f4-a036-f20befcb0b39"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["Fahim Doumi, Marco Congedo"]
 
 [deps]
