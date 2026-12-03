@@ -50,6 +50,8 @@ end
 # Called only from the GUI task, as the Observables are not updated by the download tasks.
 function _updateGUI!(jobs, status, progress, totalProgress, totalText)
     for job ∈ jobs
+        # the licenses job has no row in the table: it counts in the total progress only
+        haskey(status, job.name) || continue
         progress[job.name][] = job.totalB[] > 0 ? min(job.nowB[] / job.totalB[], 1.0) : 0.0
         status[job.name][] = _statusText(job)
     end
@@ -202,9 +204,10 @@ function _downloadDB(; nDownloads::Int = 4)
                     sleep(0.5)
                 end
                 _updateGUI!(jobs, status, progress, totalProgress, totalText)
-                nFailed = count(j -> j.status[] == _FAILED, jobs)
+                nFailed = count(j -> j.status[] == _FAILED && _isDB(j), jobs)
+                licFailed = any(j -> j.status[] == _FAILED && !_isDB(j), jobs)
                 message[] = istaskfailed(task) ? "✗ The download has been interrupted (see the REPL)." :
-                            nFailed > 0 ? "⚠️ Download terminated, failed for $(nFailed) database(s) (see the REPL)." :
+                            nFailed > 0 || licFailed ? "⚠️ Download terminated, failed for $(nFailed) database(s)$(licFailed ? " and for the licenses" : "") (see the REPL)." :
                             "✓ Download terminated."
                 running[] = false
             end

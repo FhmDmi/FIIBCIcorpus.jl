@@ -132,6 +132,9 @@ _Job(name, url, basepath, totalB = 0) =
 
 _finished(job::_Job) = job.status[] ∈ (_DONE, _FAILED, _SKIPPED)
 
+# The licenses archive is downloaded with the databases but is not a database: it is not counted as one.
+_isDB(job::_Job) = job.name != LICENSES
+
 _fmtSize(b) = b ≥ 1e9 ? "$(round(b / 1e9; digits = 2)) GB" : "$(round(b / 1e6; digits = 1)) MB"
 
 # Fraction of bytes downloaded and summary text of the jobs not skipped.
@@ -142,9 +145,11 @@ function _progress(jobs)
     counted = filter(j -> j.status[] != _FAILED, active)
     nowB, totalB = sum(j -> j.nowB[], counted; init = 0), sum(j -> j.totalB[], counted; init = 0)
     frac = totalB > 0 ? min(nowB / totalB, 1.0) : 0.0
-    nDone = count(j -> j.status[] == _DONE, active)
-    nFailed = count(j -> j.status[] == _FAILED, active)
-    txt = "$(round(Int, 100 * frac))% ($(_fmtSize(nowB)) of $(_fmtSize(totalB))) · $(nDone) of $(length(active)) databases done"
+    # the bytes of the licenses archive are counted, but not the archive as a database
+    dbs = filter(_isDB, active)
+    nDone = count(j -> j.status[] == _DONE, dbs)
+    nFailed = count(j -> j.status[] == _FAILED, dbs)
+    txt = "$(round(Int, 100 * frac))% ($(_fmtSize(nowB)) of $(_fmtSize(totalB))) · $(nDone) of $(length(dbs)) databases done"
     nFailed > 0 && (txt *= ", $(nFailed) failed")
     return frac, txt
 end
@@ -209,7 +214,7 @@ function _runJobs!(jobs::Vector{_Job}; deleteZip::Bool = true, nDownloads::Int =
         end
     end
 
-    skipped = [j.name for j ∈ jobs if j.status[] == _SKIPPED]
+    skipped = [j.name for j ∈ jobs if j.status[] == _SKIPPED && _isDB(j)]
     todo = filter(j -> j.status[] == _QUEUED, jobs)
 
     if verbose && !isempty(skipped)
@@ -225,7 +230,7 @@ function _runJobs!(jobs::Vector{_Job}; deleteZip::Bool = true, nDownloads::Int =
 
     if verbose
         println(titleFont, "\nFIIBCIcorpus is downloading the FII BCI corpus", defaultFont)
-        println(greyFont, "$(length(todo)) databases, up to $(nDownloads) downloads at a time, extraction on $(Threads.nthreads()) threads.", defaultFont)
+        println(greyFont, "$(count(_isDB, todo)) databases$(all(_isDB, todo) ? "" : " and their licenses"), up to $(nDownloads) downloads at a time, extraction on $(Threads.nthreads()) threads.", defaultFont)
         println(greyFont, "You can keep using julia in the meanwhile,", defaultFont)
         println(greyFont, "while killing the REPL will interrupt the process.", defaultFont)
     end
@@ -245,9 +250,10 @@ function _runJobs!(jobs::Vector{_Job}; deleteZip::Bool = true, nDownloads::Int =
 
     if verbose
         wait(printer)
-        failed = [j.name for j ∈ todo if j.status[] == _FAILED]
+        failed = [j.name for j ∈ todo if j.status[] == _FAILED && _isDB(j)]
         println()
         isempty(failed) || println(titleFont, "The download of the following databases has failed: ", defaultFont, join(failed, ", "))
+        any(j -> j.status[] == _FAILED && !_isDB(j), todo) && println(titleFont, "The download of the licenses has failed.", defaultFont)
         println(titleFont, "Download process terminated.", defaultFont)
     end
     return jobs

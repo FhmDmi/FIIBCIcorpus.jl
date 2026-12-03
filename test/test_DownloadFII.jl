@@ -203,6 +203,29 @@ end
 end
 
 
+@testset "_updateGUI!" begin
+    # the licenses job has no row in the table, but counts in the total progress
+    jobs = [DF._Job("AlexMI-None", "", "", 100), DF._Job(DF.LICENSES, "", "", 100)]
+    jobs[1].status[] = DF._DONE; jobs[1].nowB[] = 100
+    jobs[2].status[] = DF._DOWNLOADING; jobs[2].nowB[] = 50
+
+    status   = Dict("AlexMI-None" => DF.Bonito.Observable(""))
+    progress = Dict("AlexMI-None" => DF.Bonito.Observable(0.0))
+    totalProgress, totalText = DF.Bonito.Observable(0.0), DF.Bonito.Observable("")
+    DF._updateGUI!(jobs, status, progress, totalProgress, totalText)
+
+    @test status["AlexMI-None"][] == "✓"
+    @test progress["AlexMI-None"][] == 1.0
+    @test totalProgress[] ≈ 0.75
+    # the licenses archive is not counted as a database
+    @test occursin("1 of 1 databases done", totalText[])
+
+    # nor when it fails
+    jobs[2].status[] = DF._FAILED
+    @test endswith(DF._progress(jobs)[2], "1 of 1 databases done")
+end
+
+
 @testset "corpusDir" begin
     home = mktempdir()
     withHome(home) do
