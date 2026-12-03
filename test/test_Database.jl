@@ -11,7 +11,7 @@ _ymlList(v, indent) = join(("$(indent)- $x" for x ∈ v), "\n")
 _ymlDict(d, indent) = join(("$(indent)$k: $v" for (k, v) ∈ d), "\n")
 
 # Write the .yml metadata file of one session (formatversion 0.0.3), with an empty .npz data file next to it
-function writeSession(dir, file; database, paradigm, subject, session = 1, run = 1, condition = "None",
+function writeSession(dir, file; database, paradigm, subject, session = 1, run = 1, subset = "None",
                       sr = 128, wl = 128, offset = 0, sensors = SENSORS16, labels, trialsperclass,
                       perf = nothing, npz = true)
     mkpath(dir)
@@ -35,7 +35,7 @@ function writeSession(dir, file; database, paradigm, subject, session = 1, run =
       repository: https://zenodo.org/records/806023
     formatversion: 0.0.3
     id:
-      condition: $condition
+      subset: $subset
       database: $database
       paradigm: $paradigm
       run: $run
@@ -87,7 +87,7 @@ function writeCorpus(root)
     dir = joinpath(root, "P300", "PA")
     for s ∈ 1:2
         writeSession(dir, "subject_0$(s)_session_01"; database = "PA", paradigm = "P300", subject = s,
-                     condition = "Training", labels = p300, trialsperclass = ["nontarget" => 640, "target" => 128])
+                     subset = "Training", labels = p300, trialsperclass = ["nontarget" => 640, "target" => 128])
     end
     return root
 end
@@ -122,7 +122,7 @@ end
     @test db isa InfoDB
     @test db.dbName == "MIA"
     @test db.paradigm == "MI"
-    @test db.condition == "None"
+    @test db.subset == "None"
     @test length(db.files) == 4
     @test db.nSubjects == 3
     @test db.nSessions == [2, 1, 1]
@@ -201,22 +201,22 @@ end
     db = joinpath(root, "Cattan2019-Personal Computer (PC)")
     for s ∈ 1:2
         writeSession(db, "subject_0$(s)_session_01"; database = "Cattan2019", paradigm = "P300", subject = s,
-                     condition = "Personal Computer (PC)", labels = p300, trialsperclass = tpc)
+                     subset = "Personal Computer (PC)", labels = p300, trialsperclass = tpc)
     end
     writeSession(joinpath(db, "discarded"), "subject_03_session_01"; database = "Cattan2019", paradigm = "P300",
-                 subject = 3, condition = "Personal Computer (PC)", labels = p300, trialsperclass = tpc)
+                 subject = 3, subset = "Personal Computer (PC)", labels = p300, trialsperclass = tpc)
     foreach(f -> write(joinpath(db, f), "license"), ("LICENSE.txt", "NOTICE.md"))
     writeSession(joinpath(root, "bi2014a-None"), "subject_01_session_01"; database = "bi2014a", paradigm = "P300",
                  subject = 1, labels = p300, trialsperclass = tpc)
     mkpath(joinpath(root, "licenses", "Cattan2019"))
     foreach(f -> write(joinpath(root, "licenses", f), "license"), ("LICENSES.csv", "README.md", "Cattan2019/LICENSE.txt"))
     writeSession(joinpath(root, "Cattan-PC"), "subject_01_session_01"; database = "Cattan2019", paradigm = "P300",
-                 subject = 1, condition = "PC", labels = p300, trialsperclass = tpc)
+                 subject = 1, subset = "PC", labels = p300, trialsperclass = tpc)
     dbs = @test_logs (:warn, r"previous version.*Cattan-PC"s) match_mode = :any selectDB(root, :P300; summarize = false)
-    @test Set((d.dbName, d.condition) for d ∈ dbs) == Set([("Cattan2019", "Personal Computer (PC)"), ("bi2014a", "None")])
+    @test Set((d.dbName, d.subset) for d ∈ dbs) == Set([("Cattan2019", "Personal Computer (PC)"), ("bi2014a", "None")])
     # the sessions of `discarded/` are not selected
     @test basename.(only(d for d ∈ dbs if d.dbName == "Cattan2019").files) == ["subject_01_session_01.npz", "subject_02_session_01.npz"]
-    # condition "None" (no subset) is not printed
+    # subset "None" (database not split) is not printed
     out = mktemp() do path, io
         redirect_stdout(io) do
             selectDB(root, :P300; summarize = false, verbose = true)
@@ -270,6 +270,10 @@ end
     # filters on `paradigm` and `classes` are removed, with a warning
     dbs = @test_logs (:warn, r"automatically removed") match_mode = :any sel((("paradigm", ==("P300")), ("sr", ==(512))))
     @test dbNames(dbs) == Set(["MIB"])
+
+    # filter on the subset of the database (field `id.subset`)
+    @test dbNames(selectDB(CORPUS, :P300; inclusion = (("id.subset", ==("Training")),), summarize = false)) == Set(["PA"])
+    @test_throws ErrorException selectDB(CORPUS, :P300; inclusion = (("id.subset", ==("Online")),), summarize = false)
 
     # a field that does not exist excludes the sessions
     @test_throws ErrorException sel((("nonexistentfield", ==(1)),))

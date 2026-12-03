@@ -77,7 +77,7 @@ Contains identification information for the specific recording.
 
     | Field      | Type    | Description                    | Example  |
     |------------|---------|--------------------------------|----------|
-    | `condition`| String  | Experimental condition         | `"None"` or specific condition |
+    | `subset`   | String  | Subset of the original database (experimental condition) | `"None"` (not split) or e.g. `"Train"` |
     | `database` | String  | Name of the database           | `"AlexMI"` |
     | `paradigm` | String  | BCI paradigm type              | `"MI"` or `"P300"` |
     | `run`      | Integer | Run number within session      | `1` |
@@ -97,7 +97,7 @@ Contains stimulation and labeling information.
     |-------------------|------------|--------------------------------------------------|---------|
     | `labels`          | Dictionary | Mapping of class names to numeric codes          | `{right_hand: 2, feet: 3, rest: 4}` |
     | `nclasses`        | Integer    | Total number of stimulus classes                 | `3` |
-    | `trialsperclass`  | Dictionary | Number of trials available for each class        | `{feet: 20, rest: 20, right_hand: 20}` |
+    | `trialsperclass`  | Dictionary | Number of tags of each class in the stimulation vector (`stim`) of the `.npz` file. `Eegle.readNY` may keep fewer trials, as it drops those not entirely within the recording | `{feet: 20, rest: 20, right_hand: 20}` |
     | `offset`          | Integer    | Offset in samples from stimulation to trial start| `0` |
     | `windowlength`    | Integer    | Trial duration in samples                        | `768` |
 
@@ -164,7 +164,7 @@ documentation:
   repository: https://zenodo.org/records/806023
 formatversion: 0.0.3
 id:
-  condition: None
+  subset: None
   database: AlexMI
   paradigm: MI
   run: 1

@@ -40,6 +40,10 @@ end
     # names are `Database-Subset`, the database name holds no '-'
     @test all(db -> occursin(r"^[A-Za-z0-9_]+-.+$", db.name), DF.DB_CATALOG)
     @test "SPSM2025-None" ∈ [db.name for db ∈ DF.DB_CATALOG]
+    # minimum number of trials per class of the December 2026 version of the corpus
+    minTrials = Dict(db.name => db.minTrials for db ∈ DF.DB_CATALOG)
+    @test minTrials["BNCI2015003-Train"] == minTrials["BNCI2015003-Test"] == 150
+    @test all(minTrials[db.name] == 18 for db ∈ DF.DB_CATALOG if startswith(db.name, "EPFLP300-"))
     @test DF.MI_RECORD == "https://zenodo.org/api/records/17305329/versions/latest"
     @test DF.P300_RECORD == "https://zenodo.org/api/records/17250465/versions/latest"
     # class labels are the standardized labels of `Eegle.readNY`

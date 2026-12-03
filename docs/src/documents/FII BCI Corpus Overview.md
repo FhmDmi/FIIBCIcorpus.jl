@@ -61,7 +61,7 @@ The above numbering of classes has been **used across all databases** (standardi
 Here below is the complete list of the selected databases in the latest version of the corpus.
 
 Each database is distributed as a ZIP archive and a folder named `Database-Subset`, where `Subset` is the experimental condition
-(field `condition` of the [metadata files](@ref "NY Metadata (YAML)")), or `None` if the database has not been split,
+(field `subset` of the [metadata files](@ref "NY Metadata (YAML)")), or `None` if the database has not been split,
 e.g., `Cho2017-None`, `BNCI2014002-Train`, `bi2013a-Non Adaptative - Online`.
 Within each database folder, the sessions that have been discarded are in subfolder *discarded*
 and the license of the database is in files *LICENSE.txt* and *NOTICE.md* (plus *PERMISSION.md* for some databases).

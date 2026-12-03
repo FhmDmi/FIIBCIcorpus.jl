@@ -22,7 +22,7 @@ export
 ```julia
 struct InfoDB
     dbName              :: String
-    condition           :: String
+    subset              :: String
     paradigm            :: String
     files               :: Vector{String}
     nSessions           :: Vector{Int}
@@ -64,7 +64,7 @@ The following fields are assumed constant across all sessions of the database.
 This is checked by **FIIBCIcorpus** when a database is read.
 
 - `.dbName`: name or identifier of the [database](@ref "database")
-- `.condition`: experimental condition under which the DB has been recorded
+- `.subset`: subset of the original database, i.e., the experimental condition under which the DB has been recorded (`"None"` if the original database has not been split)
 - `.paradigm`: for BCI data, this may be :P300, :ERP or :MI — see [BCI paradigm](@ref "BCI paradigm")
 - `.nSubjects`: total number of subjects composing the DB — see [subject](@ref "subject")
 - `.nSensors`: number of sensors composing the recordings (e.g., EEG electrodes)
@@ -90,7 +90,7 @@ This is checked by **FIIBCIcorpus** when a database is read.
 """
 struct InfoDB
     dbName              :: String                           # database name
-    condition           :: String                           # experimental condition
+    subset              :: String                           # subset (experimental condition)
     paradigm            :: String                           # experimental paradigm (MI, P300, etc.)
     files               :: Vector{String}                   # database's files 
     nSessions           :: Vector{Int}                      # sessions per subject 
@@ -207,7 +207,7 @@ function infoDB(dbDir)
 
     timestamp           = typeof(info["id"]["timestamp"])[]
     run                 = typeof(info["id"]["run"])[]
-    condition           = typeof(info["id"]["condition"])[]
+    subset              = typeof(info["id"]["subset"])[]
     dbName              = typeof(info["id"]["database"])[]
     paradigm            = typeof(info["id"]["paradigm"])[]
     subject             = typeof(info["id"]["subject"])[]
@@ -246,7 +246,7 @@ function infoDB(dbDir)
         id = info["id"]
         push!(timestamp, id["timestamp"])
         push!(run, id["run"])
-        push!(condition, id["condition"])
+        push!(subset, id["subset"])
         push!(dbName, id["database"])
         push!(paradigm, id["paradigm"])
         push!(subject, id["subject"])
@@ -296,7 +296,7 @@ function infoDB(dbDir)
     # Create InfoDB structure
     # Extract main information
     db_dbName = unique(dbName)[1]
-    db_condition = unique(condition)[1]
+    db_subset = unique(subset)[1]
     db_paradigm = unique(paradigm)[1]
     db_files = files
     db_nSubjects = length(unique(subject))
@@ -345,7 +345,7 @@ function infoDB(dbDir)
     # Create and return InfoDB structure (will be displayed automatically via Base.show)
     return InfoDB(
         db_dbName,
-        db_condition,  
+        db_subset,
         db_paradigm,
         db_files,
         db_nSessions,
@@ -924,10 +924,10 @@ $(join(oldDirs, "
 
     if verbose
         println("$(repeat("═", 50))")
-        println("✓ $(length(selectedDB)) database(s) selected (Database - Condition):")
+        println("✓ $(length(selectedDB)) database(s) selected (Database - Subset):")
         for db in selectedDB
-            # condition "None" means that the database has no subset
-            println("  • $(db.dbName)" * (db.condition == "None" ? "" : " - $(db.condition)"))
+            # subset "None" means that the original database has not been split
+            println("  • $(db.dbName)" * (db.subset == "None" ? "" : " - $(db.subset)"))
         end
         println(repeat("═", 50))
     end
@@ -943,7 +943,7 @@ $(join(oldDirs, "
             
             push!(summary_data, (
                 dbName = db.dbName,
-                condition = db.condition,
+                subset = db.subset,
                 nSubjects = db.nSubjects,
                 nSessions = nsessions_str,
                 nSensors = db.nSensors,
@@ -1204,7 +1204,7 @@ function Base.show(io::IO, ::MIME{Symbol("text/plain")}, db::InfoDB)
     println(io, separatorFont, "∼∽∿∽∽∽∿∼∿∽∿∽∿∿∿∼∼∽∿∼∽∽∿∼∽∽∼∿∼∿∿∽∿∽∼∽∼∿∼∿∿∽∿∽∼∽∼∽∽∼∿∼∿∿∽∿∼∿∿∽∿∼∿∿∽∿", greyFont)
     println(io, "NY format database main characteristics and metadata")
     println(io, separatorFont, "∼∽∿∽∽∽∿∼∿∽∿∽∿∿∿∼∼∽∿∼∽∽∿∼∽∽∼∿∼∿∿∽∿∽∼∽∼∿∼∿∿∽∿∽∼∽∼∽∽∼∿∼∿∿∽∿∼∿∿∽∿∼∿∿∽∿", defaultFont)
-    println(io, "condition                      : $(db.condition)")
+    println(io, "subset                         : $(db.subset)")
     println(io, "paradigm                       : $(db.paradigm)")
     println(io, "nSessions (min,max)            : $(nsessions_str)")
     println(io, "nSensors                       : $(db.nSensors)")
