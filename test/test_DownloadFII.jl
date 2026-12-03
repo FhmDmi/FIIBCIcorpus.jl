@@ -263,6 +263,53 @@ end
 end
 
 
+@testset "_runJobs! resumes interrupted downloads" begin
+    # local HTTP server: the transfer of `cut.zip` is cut by the server twice (as Zenodo does with large archives
+    # downloaded concurrently) and resumed with range requests; `missing.zip` does not exist (404, not retried)
+    src, dest = mktempdir(), mktempdir()
+    content = Dict("Cut-None/data.bin" => String(rand(UInt8, 300_000)))
+    writeZip(joinpath(src, "cut.zip"), content)
+    data = read(joinpath(src, "cut.zip"))
+    N = length(data)
+    requests = String[]
+    HTTP = DF.HTTP
+    server = HTTP.listen!("127.0.0.1", 0) do http
+        range = HTTP.header(http.message, "Range", "")
+        push!(requests, range)
+        if !endswith(http.message.target, "cut.zip")
+            HTTP.setstatus(http, 404); HTTP.startwrite(http); write(http, "not found")
+            return
+        end
+        offset = isempty(range) ? 0 : parse(Int, match(r"bytes=(\d+)-", range)[1])
+        HTTP.setstatus(http, isempty(range) ? 200 : 206)
+        HTTP.setheader(http, "Content-Length" => string(N - offset))
+        isempty(range) || HTTP.setheader(http, "Content-Range" => "bytes $offset-$(N - 1)/$N")
+        HTTP.startwrite(http)
+        # the first two transfers stop after a third of the archive
+        stop = length(requests) ≤ 2 ? min(offset + N ÷ 3, N) : N
+        write(http, data[offset+1:stop])
+        stop < N && error("connection closed by the test server")
+    end
+    url = "http://127.0.0.1:$(HTTP.port(server))"
+    try
+        jobs = [DF._Job("Cut-None", "$url/cut.zip", dest, N), DF._Job("Missing-None", "$url/missing.zip", dest, 10)]
+        DF._runJobs!(jobs; verbose = false, nDownloads = 1)
+        @test jobs[1].status[] == DF._DONE
+        @test readTree(joinpath(dest, "Cut-None")) == Dict("data.bin" => content["Cut-None/data.bin"])
+        @test jobs[1].nowB[] == N
+        # 3 transfers: the whole archive, then 2 resumed from where the previous one stopped
+        cutRequests = requests[1:3]
+        @test cutRequests[1] == "" && cutRequests[2] == "bytes=$(N ÷ 3)-" && cutRequests[3] == "bytes=$(2(N ÷ 3))-"
+        # a missing archive fails at once, without retry, and leaves nothing behind
+        @test jobs[2].status[] == DF._FAILED
+        @test length(requests) == 4
+        @test !ispath(joinpath(dest, "Missing-None.zip")) && !ispath(joinpath(dest, "Missing-None"))
+    finally
+        close(server)
+    end
+end
+
+
 @testset "_statusText and _fmtSize" begin
     job = DF._Job("DB", "file:///DB.zip", mktempdir(), 200)
     @test DF._statusText(job) == "queued"

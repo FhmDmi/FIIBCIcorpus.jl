@@ -243,7 +243,54 @@ function _extract(zippath, basepath, name)
     end
 end
 
-function _runJob!(job::_Job, sem::Base.Semaphore, deleteZip::Bool)
+# Error of a download that is not worth retrying (e.g., the archive does not exist)
+struct _NoRetry <: Exception
+    msg::String
+end
+Base.showerror(io::IO, e::_NoRetry) = print(io, e.msg)
+
+# Download the archive of `job` to `zippath`. A transfer cut by the server, which happens with large archives
+# when several are downloaded at the same time, is resumed where it stopped with an HTTP range request,
+# up to `retries` times, waiting 1, 2, 4, ... seconds. A server ignoring the range (status 200) restarts the archive.
+# The size of the archive is checked against the size given by Zenodo (`job.totalB` before the download), if known.
+function _download!(job::_Job, zippath; retries::Int = 5)
+    expected = job.totalB[]
+    http = startswith(job.url, "http")
+    rm(zippath; force = true)
+    for attempt ∈ 0:retries
+        offset = isfile(zippath) ? filesize(zippath) : 0
+        expected > 0 && offset > expected && (rm(zippath); offset = 0)
+        expected > 0 && offset == expected && return nothing   # complete, although the last transfer failed
+        try
+            resp = open(zippath, offset > 0 ? "a" : "w") do io
+                Downloads.request(job.url; output = io, timeout = 10800, # 3h per attempt
+                    headers = offset > 0 ? ["Range" => "bytes=$offset-"] : Pair{String, String}[],
+                    progress = (total, now, _, _) -> (total > 0 && (job.totalB[] = offset + total); job.nowB[] = offset + now))
+            end
+            # the body of an error response must not stay in the archive
+            if http && !(200 ≤ resp.status < 300)
+                open(io -> truncate(io, offset), zippath, "r+")
+                msg = "HTTP status $(resp.status) for $(job.url)"
+                resp.status ∈ (408, 429) || resp.status ≥ 500 ? error(msg) : throw(_NoRetry(msg))
+            end
+            if offset > 0 && resp.status == 200
+                rm(zippath; force = true)
+                error("the server ignored the request to resume the download: restarting it")
+            end
+            size = filesize(zippath)
+            expected > 0 && size != expected && error("incomplete archive ($size of $expected bytes)")
+            return nothing
+        catch e
+            # a local file (file://, used in the tests) is not resumed
+            (!http || e isa _NoRetry || attempt == retries) && rethrow()
+            println()
+            @warn "FIIBCIcorpus.DownloadFII, function downloadDB: download of $(job.name) interrupted, resuming it ($(attempt + 1)/$retries)" exception = e
+            sleep(2^attempt)
+        end
+    end
+end
+
+function _runJob!(job::_Job, sem::Base.Semaphore, deleteZip::Bool, retries::Int)
     zippath = joinpath(job.basepath, job.name * ".zip")
     try
         # the semaphore bounds the concurrent downloads only: it is released before the extraction,
@@ -251,8 +298,7 @@ function _runJob!(job::_Job, sem::Base.Semaphore, deleteZip::Bool)
         Base.acquire(sem) do
             job.status[] = _DOWNLOADING
             mkpath(job.basepath)
-            Downloads.download(job.url, zippath; timeout = 10800, # 3h timeout
-                progress = (total, now) -> (total > 0 && (job.totalB[] = total); job.nowB[] = now))
+            _download!(job, zippath; retries)
         end
         job.status[] = _EXTRACTING
         _extract(zippath, job.basepath, job.name)
@@ -272,8 +318,8 @@ end
 # Download and extract the databases of `jobs`, skipping those whose folder exists already.
 # Up to `nDownloads` archives are downloaded at the same time (this is I/O bound and does not need threads),
 # while the extractions (CPU bound) run in parallel on the threads available (see `Threads.nthreads()`).
-# A progress bar is printed in the REPL if `verbose` is true.
-function _runJobs!(jobs::Vector{_Job}; deleteZip::Bool = true, nDownloads::Int = 4, verbose::Bool = true)
+# A progress bar is printed in the REPL if `verbose` is true. An interrupted download is resumed up to `retries` times.
+function _runJobs!(jobs::Vector{_Job}; deleteZip::Bool = true, nDownloads::Int = 4, verbose::Bool = true, retries::Int = 5)
     for job ∈ jobs
         if isdir(joinpath(job.basepath, job.name))
             job.status[] = _SKIPPED
@@ -314,7 +360,7 @@ function _runJobs!(jobs::Vector{_Job}; deleteZip::Bool = true, nDownloads::Int =
     end) : nothing
 
     @sync for job ∈ todo
-        Threads.@spawn _runJob!(job, sem, deleteZip)
+        Threads.@spawn _runJob!(job, sem, deleteZip, retries)
     end
 
     # record the version of the downloaded archives (written here, by a single task).

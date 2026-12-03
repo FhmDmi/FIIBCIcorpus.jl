@@ -94,7 +94,9 @@ Up to `nDownloads` databases are downloaded at the same time, while their extrac
 available to Julia — see `Threads.nthreads()`. To use several threads, start Julia with, e.g., `julia -t auto`,
 or set *Julia: Num Threads* in the settings of the VS Code Julia extension.
 
-If the download or the extraction of a database fails, its partial ZIP archive and folder are removed,
+If the connection is interrupted during the download of a database (this may happen with large databases when
+several are downloaded at the same time), the download is resumed where it stopped, up to five times.
+If the download or the extraction of a database fails nevertheless, its partial ZIP archive and folder are removed,
 so that it is downloaded again next time, and the other databases are downloaded anyway.
 
 The progress of each database and of the whole download is displayed in the GUI.
