@@ -243,6 +243,8 @@ function _downloadDB(; nDownloads::Int = 4)
                     sleep(0.5)
                 end
                 _updateGUI!(jobs, status, progress, totalProgress, totalText)
+                # the error of a failed task is not printed otherwise
+                istaskfailed(task) && @error "FIIBCIcorpus.DownloadFII, function downloadDB: the download has been interrupted" exception = (task.exception, task.backtrace)
                 nFailed = count(j -> j.status[] == _FAILED && _isDB(j), jobs)
                 licFailed = any(j -> j.status[] == _FAILED && !_isDB(j), jobs)
                 message[] = istaskfailed(task) ? "✗ The download has been interrupted (see the REPL)." :

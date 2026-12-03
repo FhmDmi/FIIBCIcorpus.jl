@@ -251,6 +251,15 @@ end
             DF._Job("Missing", fileURL(joinpath(src, "Missing.zip")), dest, 0, v("m3"))]  # download fails
     DF._runJobs!(jobs; verbose = false)
     @test DF._readVersions(dest) == Dict("DB0" => (record = 1, published = "2026-07-29", md5 = "m0"), "DB1" => v("m1"))
+
+    # a later download in the same folder adds its versions, also after the file has been read (as the GUI does):
+    # with JSON 0.21, `JSON.parsefile` memory-mapped the file, which on Windows could then not be written
+    writeZip(joinpath(src, "DB3.zip"), Dict("DB3/data.txt" => "DB3"))
+    DF._readVersions(dest)
+    later = [DF._Job("DB3", fileURL(joinpath(src, "DB3.zip")), dest, 0, v("m3"))]
+    DF._runJobs!(later; verbose = false)
+    @test later[1].status[] == DF._DONE
+    @test DF._readVersions(dest)["DB3"] == v("m3") && haskey(DF._readVersions(dest), "DB1")
 end
 
 

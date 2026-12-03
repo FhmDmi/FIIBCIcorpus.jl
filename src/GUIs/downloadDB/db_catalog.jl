@@ -99,13 +99,15 @@ function _oldFolders(dir::AbstractString)
     return [joinpath(dir, f) for f ∈ readdir(dir) if f ∈ old && isdir(joinpath(dir, f))]
 end
 
-# Versions recorded in folder `dir` (database name => version); empty if there is no version file or it cannot be read
+# Versions recorded in folder `dir` (database name => version); empty if there is no version file or it cannot be read.
+# The file is read with `read` and not `JSON.parsefile`, which in JSON 0.21 memory-maps it: on Windows a mapped file
+# cannot be written until the mapping is garbage-collected, so the next download could not record its version.
 function _readVersions(dir::AbstractString)
     file = joinpath(dir, VERSION_FILE)
     isfile(file) || return Dict{String, _Version}()
     try
         return Dict{String, _Version}(String(k) => (record = Int(v["record"]), published = String(v["published"]), md5 = String(v["md5"]))
-                                      for (k, v) ∈ JSON.parsefile(file))
+                                      for (k, v) ∈ JSON.parse(read(file, String)))
     catch e
         @warn "FIIBCIcorpus.DownloadFII: the version file $(file) cannot be read and is ignored" exception = e
         return Dict{String, _Version}()
@@ -315,13 +317,19 @@ function _runJobs!(jobs::Vector{_Job}; deleteZip::Bool = true, nDownloads::Int =
         Threads.@spawn _runJob!(job, sem, deleteZip)
     end
 
-    # record the version of the downloaded archives (written here, by a single task)
+    # record the version of the downloaded archives (written here, by a single task).
+    # The databases are downloaded anyway: a failure is reported, but does not stop the download process.
     for dir ∈ unique(j.basepath for j ∈ todo)
         done = [j for j ∈ todo if j.basepath == dir && j.status[] == _DONE && !isnothing(j.version)]
         isempty(done) && continue
-        versions = _readVersions(dir)
-        foreach(j -> versions[j.name] = j.version, done)
-        _writeVersions(dir, versions)
+        try
+            versions = _readVersions(dir)
+            foreach(j -> versions[j.name] = j.version, done)
+            _writeVersions(dir, versions)
+        catch e
+            println()
+            @warn "FIIBCIcorpus.DownloadFII, function downloadDB: the version of the downloaded databases could not be recorded in $(joinpath(dir, VERSION_FILE))" exception = e
+        end
     end
 
     if verbose
