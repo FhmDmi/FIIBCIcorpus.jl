@@ -1,152 +1,95 @@
 using Downloads
 
-# Metadata describing each database in the corpus (type, classes, URL, etc.).
+# Metadata describing each database in the corpus (type, classes, etc.).
+# The name is `Database-Subset` (`Database-None` without subset): it is the name of the zip archive on Zenodo
+# (plus ".zip") and of the database folder. `oldName` is the name used by the versions of the corpus
+# published before December 2026, kept to detect the folders downloaded from them.
 struct DBMeta
     name :: String
     paradigm :: Symbol
     classes :: Union{Vector{String}, Nothing} 
     minTrials :: Union{Int, Nothing} 
-    url :: String
+    oldName :: String
 end
 
 # Name of the corpus folder. Its default location is the homedir (as `~/mne_data` for MOABB),
 # so that it does not depend on the Julia or package installation.
 const CORPUS_DIR = "FII_BCI_Corpus"
 
+# Zenodo API URLs of the latest version of the MI and P300 records, given by their concept records
+# (DOI 10.5281/zenodo.17305329 and 10.5281/zenodo.17250465). `/versions/latest` is the endpoint documented
+# by Zenodo for this; it redirects to the latest published version, so that a new version is used without
+# changing the package. The download URLs are read from that version at run time,
+# since `<concept record>/files/...` does not exist.
+const MI_RECORD = "https://zenodo.org/api/records/17305329/versions/latest"
+const P300_RECORD = "https://zenodo.org/api/records/17250465/versions/latest"
 
-# Zenodo API URLs for MI and P300 files.
-const MIpath = "https://zenodo.org/api/records/21687278/files/" 
-const P300path = "https://zenodo.org/api/records/21688242/files/"
-
+# Each record also holds `licenses.zip`, extracted in folder `licenses` next to the databases of the paradigm.
+const LICENSES = "licenses"
 
 # Available MI and P300 class labels in the corpus.
 const MI_CLASSES = ["left_hand", "right_hand", "feet", "rest", "both_hands", "tongue"] # order of the standardized labels of `Eegle.readNY`
 const P300_CLASSES = ["target", "nontarget"]
 
-# Complete catalog of MI / P300 databases with their properties and URLs.
+const _P300 = ["target", "nontarget"]
+
+# Complete catalog of MI / P300 databases with their properties.
 const DB_CATALOG = [
     # ==== MOTOR IMAGERY DATABASES ====
-    DBMeta("AlexMI", :MI, ["right_hand", "feet", "rest"], 20,
-        string(MIpath, "AlexMI.zip/content")),
-    
-    DBMeta("BNCI2014001", :MI, ["left_hand", "right_hand", "feet", "tongue"], 72,
-        string(MIpath, "BNCI2014001.zip/content")),
-    
-    DBMeta("BNCI2014002-Train", :MI, ["right_hand", "feet"], 50,
-        string(MIpath, "BNCI2014002-Train.zip/content")),
-    
-    DBMeta("BNCI2014002-Test", :MI, ["right_hand", "feet"], 30,
-        string(MIpath, "BNCI2014002-Test.zip/content")),
-    
-    DBMeta("BNCI2014004-Train", :MI, ["left_hand", "right_hand"], 60,
-        string(MIpath, "BNCI2014004-Train.zip/content")),
-    
-    DBMeta("BNCI2014004-Test", :MI, ["left_hand", "right_hand"], 60,
-        string(MIpath, "BNCI2014004-Test.zip/content")),
-    
-    DBMeta("BNCI2015001", :MI, ["right_hand", "feet"], 100,
-        string(MIpath, "BNCI2015001.zip/content")),
-    
-    DBMeta("Cho2017", :MI, ["left_hand", "right_hand"], 100,
-        string(MIpath, "Cho2017.zip/content")),
-    
-    DBMeta("GrosseWentrup2009", :MI, ["left_hand", "right_hand"], 150,
-        string(MIpath, "GrosseWentrup2009.zip/content")),
-    
-    DBMeta("Lee2019MI", :MI, ["left_hand", "right_hand"], 50,
-        string(MIpath, "Lee2019MI.zip/content")),
-    
-    DBMeta("PhysionetMI-T2", :MI, ["left_hand", "right_hand"], 18,
-        string(MIpath, "PhysionetMI-T2.zip/content")),
-    
-    DBMeta("PhysionetMI-T4", :MI, ["both_hands", "feet"], 18,
-        string(MIpath, "PhysionetMI-T4.zip/content")),
-    
-    DBMeta("Schirrmeister2017", :MI, ["left_hand", "right_hand", "feet", "rest"], 120,
-        string(MIpath, "Schirrmeister2017.zip/content")),
-    
-    DBMeta("Shin2017A", :MI, ["left_hand", "right_hand"], 10,
-        string(MIpath, "Shin2017A.zip/content")),
-    
-    DBMeta("Weibo2014", :MI, ["left_hand", "right_hand", "both_hands", "feet", "rest"], 70,
-        string(MIpath, "Weibo2014.zip/content")),
-    
-    DBMeta("Zhou2016", :MI, ["left_hand", "right_hand", "feet"], 45,
-        string(MIpath, "Zhou2016.zip/content")),
+    DBMeta("AlexMI-None", :MI, ["right_hand", "feet", "rest"], 20, "AlexMI"),
+    DBMeta("BNCI2014001-None", :MI, ["left_hand", "right_hand", "feet", "tongue"], 72, "BNCI2014001"),
+    DBMeta("BNCI2014002-Train", :MI, ["right_hand", "feet"], 50, "BNCI2014002-Train"),
+    DBMeta("BNCI2014002-Test", :MI, ["right_hand", "feet"], 30, "BNCI2014002-Test"),
+    DBMeta("BNCI2014004-Train", :MI, ["left_hand", "right_hand"], 60, "BNCI2014004-Train"),
+    DBMeta("BNCI2014004-Test", :MI, ["left_hand", "right_hand"], 60, "BNCI2014004-Test"),
+    DBMeta("BNCI2015001-None", :MI, ["right_hand", "feet"], 100, "BNCI2015001"),
+    DBMeta("Cho2017-None", :MI, ["left_hand", "right_hand"], 100, "Cho2017"),
+    DBMeta("GrosseWentrup2009-None", :MI, ["left_hand", "right_hand"], 150, "GrosseWentrup2009"),
+    DBMeta("Lee2019_MI-Train", :MI, ["left_hand", "right_hand"], 50, "Lee2019MI"),
+    DBMeta("PhysionetMI-Task 2", :MI, ["left_hand", "right_hand", "rest"], 21, "PhysionetMI-T2"),
+    DBMeta("PhysionetMI-Task 4", :MI, ["both_hands", "feet", "rest"], 18, "PhysionetMI-T4"),
+    DBMeta("Schirrmeister2017-None", :MI, ["left_hand", "right_hand", "feet", "rest"], 120, "Schirrmeister2017"),
+    DBMeta("Shin2017A-None", :MI, ["left_hand", "right_hand"], 10, "Shin2017A"),
+    DBMeta("SPSM2025-None", :MI, ["left_hand", "right_hand", "rest"], 45, "SPSM2025"),
+    DBMeta("Weibo2014-None", :MI, ["left_hand", "right_hand", "both_hands", "feet", "rest"], 70, "Weibo2014"),
+    DBMeta("Zhou2016-None", :MI, ["left_hand", "right_hand", "feet"], 45, "Zhou2016"),
 
     # ==== P300 DATABASES ====
-    DBMeta("bi2012-T", :P300, ["target", "nontarget"], 126,
-        string(P300path, "bi2012-T.zip/content")),
-    
-    DBMeta("bi2012-O", :P300, ["target", "nontarget"], 49,
-        string(P300path, "bi2012-O.zip/content")),
-    
-    DBMeta("bi2013a-NAT", :P300, ["target", "nontarget"], 80,
-        string(P300path, "bi2013a-NAT.zip/content")),
-    
-    DBMeta("bi2013a-NAO", :P300, ["target", "nontarget"], 26,
-        string(P300path, "bi2013a-NAO.zip/content")),
-    
-    DBMeta("bi2013a-AT", :P300, ["target", "nontarget"], 80,
-        string(P300path, "bi2013a-AT.zip/content")),
-    
-    DBMeta("bi2013a-AO", :P300, ["target", "nontarget"], 24,
-        string(P300path, "bi2013a-AO.zip/content")),
-    
-    DBMeta("bi2014a", :P300, ["target", "nontarget"], 74,
-        string(P300path, "bi2014a.zip/content")),
-    
-    DBMeta("bi2014b", :P300, ["target", "nontarget"], 24,
-        string(P300path, "bi2014b.zip/content")),
-    
-    DBMeta("bi2015a-1", :P300, ["target", "nontarget"], 54,
-        string(P300path, "bi2015a-1.zip/content")),
-    
-    DBMeta("bi2015a-2", :P300, ["target", "nontarget"], 54,
-        string(P300path, "bi2015a-2.zip/content")),
-    
-    DBMeta("bi2015a-3", :P300, ["target", "nontarget"], 54,
-        string(P300path, "bi2015a-3.zip/content")),
-    
-    DBMeta("BNCI2014009", :P300, ["target", "nontarget"], 96,
-        string(P300path, "BNCI2014009.zip/content")),
-    
-    DBMeta("BNCI2015003-Train", :P300, ["target", "nontarget"], 75,
-        string(P300path, "BNCI2015003-Train.zip/content")),
-    
-    DBMeta("BNCI2015003-Test", :P300, ["target", "nontarget"], 75,
-        string(P300path, "BNCI2015003-Test.zip/content")),
-    
-    DBMeta("Cattan-PC", :P300, ["target", "nontarget"], 120,
-        string(P300path, "Cattan-PC.zip/content")),
-    
-    DBMeta("Cattan-VR", :P300, ["target", "nontarget"], 120,
-        string(P300path, "Cattan-VR.zip/content")),
-    
-    DBMeta("EPFLP300-1", :P300, ["target", "nontarget"], 20,
-        string(P300path, "EPFLP300-1.zip/content")),
-    
-    DBMeta("EPFLP300-2", :P300, ["target", "nontarget"], 20,
-        string(P300path, "EPFLP300-2.zip/content")),
-    
-    DBMeta("EPFLP300-3", :P300, ["target", "nontarget"], 21,
-        string(P300path, "EPFLP300-3.zip/content")),
-    
-    DBMeta("EPFLP300-4", :P300, ["target", "nontarget"], 20,
-        string(P300path, "EPFLP300-4.zip/content")),
-    
-    DBMeta("EPFLP300-5", :P300, ["target", "nontarget"], 21,
-        string(P300path, "EPFLP300-5.zip/content")),
-    
-    DBMeta("EPFLP300-6", :P300, ["target", "nontarget"], 20,
-        string(P300path, "EPFLP300-6.zip/content")),
-    
-    DBMeta("Lee2019_ERP-Train", :P300, ["target", "nontarget"], 330,
-        string(P300path, "Lee2019_ERP-Train.zip/content")),
-    
-    DBMeta("Lee2019_ERP-Test", :P300, ["target", "nontarget"], 360,
-        string(P300path, "Lee2019_ERP-Test.zip/content")),
+    DBMeta("bi2012-Training", :P300, _P300, 126, "bi2012-T"),
+    DBMeta("bi2012-Online", :P300, _P300, 49, "bi2012-O"),
+    DBMeta("bi2013a-Non Adaptative - Training", :P300, _P300, 80, "bi2013a-NAT"),
+    DBMeta("bi2013a-Non Adaptative - Online", :P300, _P300, 26, "bi2013a-NAO"),
+    DBMeta("bi2013a-Adaptative - Training", :P300, _P300, 80, "bi2013a-AT"),
+    DBMeta("bi2013a-Adaptative - Online", :P300, _P300, 24, "bi2013a-AO"),
+    DBMeta("bi2014a-None", :P300, _P300, 74, "bi2014a"),
+    DBMeta("bi2014b-Solo", :P300, _P300, 24, "bi2014b"),
+    DBMeta("bi2015a-Flash Duration 110ms", :P300, _P300, 54, "bi2015a-1"),
+    DBMeta("bi2015a-Flash Duration 80ms", :P300, _P300, 54, "bi2015a-2"),
+    DBMeta("bi2015a-Flash Duration 50ms", :P300, _P300, 54, "bi2015a-3"),
+    DBMeta("BNCI2014009-None", :P300, _P300, 96, "BNCI2014009"),
+    DBMeta("BNCI2015003-Train", :P300, _P300, 75, "BNCI2015003-Train"),
+    DBMeta("BNCI2015003-Test", :P300, _P300, 75, "BNCI2015003-Test"),
+    DBMeta("Cattan2019-Personal Computer (PC)", :P300, _P300, 120, "Cattan-PC"),
+    DBMeta("Cattan2019-Virtual Reality (VR)", :P300, _P300, 120, "Cattan-VR"),
+    DBMeta("EPFLP300-Run 1 - Television", :P300, _P300, 20, "EPFLP300-1"),
+    DBMeta("EPFLP300-Run 2 - Telephone", :P300, _P300, 20, "EPFLP300-2"),
+    DBMeta("EPFLP300-Run 3 - Lamp", :P300, _P300, 21, "EPFLP300-3"),
+    DBMeta("EPFLP300-Run 4 - Door", :P300, _P300, 20, "EPFLP300-4"),
+    DBMeta("EPFLP300-Run 5 - Window", :P300, _P300, 21, "EPFLP300-5"),
+    DBMeta("EPFLP300-Run 6 - Radio", :P300, _P300, 20, "EPFLP300-6"),
+    DBMeta("Lee2019_ERP-Train", :P300, _P300, 330, "Lee2019_ERP-Train"),
+    DBMeta("Lee2019_ERP-Test", :P300, _P300, 360, "Lee2019_ERP-Test"),
 ]
+
+# Folders in `dir` downloaded from a version of the corpus published before December 2026,
+# i.e., named as a database in that version and not in the current one (e.g., `Cho2017`, `Cattan-PC`).
+# Five databases kept their name (e.g., `BNCI2014002-Train`): they cannot be told apart and are not returned.
+function _oldFolders(dir::AbstractString)
+    isdir(dir) || return String[]
+    current = Set(db.name for db ∈ DB_CATALOG)
+    old = Set(db.oldName for db ∈ DB_CATALOG if db.oldName ∉ current)
+    return [joinpath(dir, f) for f ∈ readdir(dir) if f ∈ old && isdir(joinpath(dir, f))]
+end
 
 # Filters the database catalog according to paradigm, classes and/or minimum number of trials.
 function filterDB(
@@ -337,8 +280,8 @@ to the functions using it (e.g., argument `corpusdir` of
 ```julia
 using FIIBCIcorpus
 
-# get the full path of all .npz (data) files of database AlexMI
-db = loadDB(joinpath(corpusDir(), "MI", "AlexMI"))
+# get the full path of all .npz (data) files of database AlexMI-None
+db = loadDB(joinpath(corpusDir(), "MI", "AlexMI-None"))
 
 # process the data file by file ...
 

@@ -1,6 +1,6 @@
 # FII BCI Corpus Overview
 
-This document outlines the rationale and content of the **FII BCI Corpus** Zenodo repositories for [Motor Imagery (MI)](https://doi.org/10.5281/zenodo.17801878) and [P300](https://doi.org/10.5281/zenodo.17250465) BCI paradigm. Those are selections of BCI databases, annotated and curated for research purposes in a collaborative project carried out at *University Federico II of Naples* and *University Grenoble Alpes of Grenoble*.
+This document outlines the rationale and content of the **FII BCI Corpus** Zenodo repositories for [Motor Imagery (MI)](https://doi.org/10.5281/zenodo.17305329) and [P300](https://doi.org/10.5281/zenodo.17250465) BCI paradigm. Those are selections of BCI databases, annotated and curated for research purposes in a collaborative project carried out at *University Federico II of Naples* and *University Grenoble Alpes of Grenoble*.
 
 ## Install
 
@@ -34,7 +34,7 @@ The data curation included:
 - cleaning of NaN and zero values at the beginning and ending of the recordings,
 - conversion of the cleaned data from CSV to the [NY format](@ref), easily accessible in any programming language.
 
-For the details on the discarding procedures for each file see the *@discarded.md* file for [MI](https://zenodo.org/records/21687278/files/@discarded.md?download=1) and [P300](https://zenodo.org/records/21688242/files/@discarded.md?download=1).
+For the details on the discarding procedures for each file see the *@discarded.md* file for [MI](https://zenodo.org/records/24752686/files/@discarded.md?download=1) and [P300](https://zenodo.org/records/24751203/files/@discarded.md?download=1).
 
 For the details on the treatment that has been carried out on each database, see [Treatment MI](@ref) and [Treatment P300](@ref).
 
@@ -60,37 +60,49 @@ The above numbering of classes has been **used across all databases** (standardi
 
 Here below is the complete list of the selected databases in the latest version of the corpus.
 
+Each database is distributed as a ZIP archive and a folder named `Database-Subset`, where `Subset` is the experimental condition
+(field `condition` of the [metadata files](@ref "NY Metadata (YAML)")), or `None` if the database has not been split,
+e.g., `Cho2017-None`, `BNCI2014002-Train`, `bi2013a-Non Adaptative - Online`.
+Within each database folder, the sessions that have been discarded are in subfolder *discarded*
+and the license of the database is in files *LICENSE.txt* and *NOTICE.md* (plus *PERMISSION.md* for some databases).
+The licenses of all databases of a paradigm are also gathered in archive *licenses.zip* of the Zenodo record.
+
+!!! note "Database names"
+    The databases have been renamed `Database-Subset` in the version of the corpus published in December 2026
+    (e.g., `Cho2017` → `Cho2017-None`, `PhysionetMI-T2` → `PhysionetMI-Task 2`, `Cattan-PC` → `Cattan2019-Personal Computer (PC)`).
+    If you have downloaded a previous version, download the corpus again — see [`downloadDB`](@ref FIIBCIcorpus.DownloadFII.downloadDB).
+
 For summary tables of databases for each paradigm, see [Summary of P300 Databases](@ref) and [Summary of MI Databases](@ref).
 
 ### Motor Imagery databases
 
-- AlexMI[^2]
-- BNCI2014001[^3]
+- AlexMI[^2]: AlexMI-None
+- BNCI2014001[^3]: BNCI2014001-None
 - BNCI2014002[^4]: separated into 2 different databases (BNCI2014002-Train and BNCI2014002-Test) due to different experimental conditions
 - BNCI2014004[^5]: separated into 2 different databases (BNCI2014004-Train and BNCI2014004-Test) due to different experimental conditions
-- BNCI2015001[^6]
-- Cho2017[^7]
-- GrossWentrup2009[^8]
-- Lee2019MI[^9]
-- PhysionetMI[^10]: separated into 2 different databases (PhysionetMI-T2 and PhysionetMI-T4) due to different experimental conditions
-- Schirrmeister2017[^11]
-- Shin2017A[^12]
-- SPSM2025[^24]
-- Weibo2014[^13]
-- Zhou2016[^14]
+- BNCI2015001[^6]: BNCI2015001-None
+- Cho2017[^7]: Cho2017-None
+- GrosseWentrup2009[^8]: GrosseWentrup2009-None
+- Lee2019_MI[^9]: Lee2019_MI-Train
+- PhysionetMI[^10]: separated into 2 different databases (PhysionetMI-Task 2 and PhysionetMI-Task 4) due to different experimental conditions
+- Schirrmeister2017[^11]: Schirrmeister2017-None
+- Shin2017A[^12]: Shin2017A-None
+- SPSM2025[^24]: SPSM2025-None
+- Weibo2014[^13]: Weibo2014-None
+- Zhou2016[^14]: Zhou2016-None
 
 ### P300 databases
 
 - bi2012[^15]: separated into 2 different databases (bi2012-Training and bi2012-Online) due to different experimental conditions
-- bi2013a[^16]: separated into 4 different databases (bi2013a-NAO, bi2013a-NAT, bi2013a-AO, and bi2013a-AT) due to different experimental conditions
-- bi2014a[^17]
-- bi2014b[^18]
-- bi2015a[^19]: separated into 3 different databases (bi2015-1, bi2015a-2, and bi2015a-3) due to different experimental conditions
-- BNCI2014009[^20]
+- bi2013a[^16]: separated into 4 different databases (bi2013a-Non Adaptative - Online, bi2013a-Non Adaptative - Training, bi2013a-Adaptative - Online, and bi2013a-Adaptative - Training) due to different experimental conditions
+- bi2014a[^17]: bi2014a-None
+- bi2014b[^18]: bi2014b-Solo
+- bi2015a[^19]: separated into 3 different databases (bi2015a-Flash Duration 110ms, bi2015a-Flash Duration 80ms, and bi2015a-Flash Duration 50ms) due to different experimental conditions
+- BNCI2014009[^20]: BNCI2014009-None
 - BNCI2015003[^21]: separated into 2 different databases (BNCI2015003-Train and BNCI2015003-Test) due to different experimental conditions
-- Cattan2019[^22]: separated into 2 different databases (Cattan2019-PC and Cattan2019-VR) due to different experimental conditions
-- EPFLP300[^23]: separated into 6 different databases (EPFLP300-1, EPFLP300-2, EPFLP300-3, EPFLP300-4, EPFLP300-5, and EPFLP300-6) due to different experimental conditions
-- Lee2019ERP[^9]: separated into 2 different databases (Lee2019ERP-Test and Lee2019ERP-Train) due to different experimental conditions
+- Cattan2019[^22]: separated into 2 different databases (Cattan2019-Personal Computer (PC) and Cattan2019-Virtual Reality (VR)) due to different experimental conditions
+- EPFLP300[^23]: separated into 6 different databases (EPFLP300-Run 1 - Television, EPFLP300-Run 2 - Telephone, EPFLP300-Run 3 - Lamp, EPFLP300-Run 4 - Door, EPFLP300-Run 5 - Window, and EPFLP300-Run 6 - Radio) due to different experimental conditions
+- Lee2019_ERP[^9]: separated into 2 different databases (Lee2019_ERP-Test and Lee2019_ERP-Train) due to different experimental conditions
 
 ## BCI DB References
 

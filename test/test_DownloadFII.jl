@@ -9,7 +9,7 @@ const DF = FIIBCIcorpus.DownloadFII
 # (libuv reads USERPROFILE on Windows and HOME elsewhere)
 withHome(f, dir) = withenv(f, "USERPROFILE" => dir, "HOME" => dir)
 
-fileURL(path) = "file:///" * replace(lstrip(replace(path, '\\' => '/'), '/'), " " => "%20")
+fileURL(path) = "file:///" * replace(lstrip(replace(path, '\\' => '/'), '/'), " " => "%20", "(" => "%28", ")" => "%29")
 
 # Write a zip archive holding `files` (relative path => content)
 function writeZip(zippath, files)
@@ -32,11 +32,16 @@ end
 
 
 @testset "DB catalog" begin
-    @test length(DF.DB_CATALOG) == 40
-    @test count(db -> db.paradigm == :MI, DF.DB_CATALOG) == 16
+    @test length(DF.DB_CATALOG) == 41
+    @test count(db -> db.paradigm == :MI, DF.DB_CATALOG) == 17
     @test count(db -> db.paradigm == :P300, DF.DB_CATALOG) == 24
     @test allunique(db.name for db ∈ DF.DB_CATALOG)
-    @test all(db -> endswith(db.url, db.name * ".zip/content"), DF.DB_CATALOG)
+    @test allunique(db.oldName for db ∈ DF.DB_CATALOG)
+    # names are `Database-Subset`, the database name holds no '-'
+    @test all(db -> occursin(r"^[A-Za-z0-9_]+-.+$", db.name), DF.DB_CATALOG)
+    @test "SPSM2025-None" ∈ [db.name for db ∈ DF.DB_CATALOG]
+    @test DF.MI_RECORD == "https://zenodo.org/api/records/17305329/versions/latest"
+    @test DF.P300_RECORD == "https://zenodo.org/api/records/17250465/versions/latest"
     # class labels are the standardized labels of `Eegle.readNY`
     @test all(db -> db.classes ⊆ (db.paradigm == :MI ? DF.MI_CLASSES : DF.P300_CLASSES), DF.DB_CATALOG)
 end
@@ -44,16 +49,18 @@ end
 
 @testset "filterDB" begin
     @test DF.filterDB() == DF.DB_CATALOG
-    @test length(DF.filterDB(:MI)) == 16
+    @test length(DF.filterDB(:MI)) == 17
     @test length(DF.filterDB(:P300)) == 24
 
     # all requested classes must be present
     dbs = DF.filterDB(:MI; classes = ["left_hand", "right_hand", "feet"])
-    @test Set(db.name for db ∈ dbs) == Set(["BNCI2014001", "Schirrmeister2017", "Weibo2014", "Zhou2016"])
+    @test Set(db.name for db ∈ dbs) == Set(["BNCI2014001-None", "Schirrmeister2017-None", "Weibo2014-None", "Zhou2016-None"])
+    dbs = DF.filterDB(:MI; classes = ["left_hand", "right_hand", "rest"])
+    @test Set(db.name for db ∈ dbs) == Set(["PhysionetMI-Task 2", "Schirrmeister2017-None", "SPSM2025-None", "Weibo2014-None"])
 
     # minTrials is inclusive
     dbs = DF.filterDB(:MI; minTrials = 120)
-    @test Set(db.name for db ∈ dbs) == Set(["GrosseWentrup2009", "Schirrmeister2017"])
+    @test Set(db.name for db ∈ dbs) == Set(["GrosseWentrup2009-None", "Schirrmeister2017-None"])
 
     @test isempty(DF.filterDB(:P300; minTrials = 1000))
 end
@@ -61,8 +68,8 @@ end
 
 @testset "downloadDB argument checks" begin
     @test_throws ErrorException downloadDB("not a url")
-    @test_throws ErrorException downloadDB("https://example.com/records/17670014")
-    @test_throws ErrorException downloadDB("https://zenodo.org/records/17670014", joinpath(mktempdir(), "missing"))
+    @test_throws ErrorException downloadDB("https://example.com/records/17305329")
+    @test_throws ErrorException downloadDB("https://zenodo.org/records/17305329", joinpath(mktempdir(), "missing"))
 
     # several records: failures are reported as warnings and skipped
     @test_logs (:warn,) (:warn,) downloadDB(["not a url", "https://example.com/records/1"], mktempdir())
@@ -90,6 +97,28 @@ end
     dest = mktempdir()
     DF._extract(joinpath(src, "DB2.zip"), dest, "DB2")
     @test readTree(dest) == Dict("DB2/s1.txt" => "c", "DB2/sub/s2.txt" => "d")
+
+    # names of the corpus with spaces, parentheses and several '-'
+    for name ∈ ("Cattan2019-Personal Computer (PC)", "bi2013a-Non Adaptative - Online")
+        content = Dict("$name/subject_01_session_01.yml" => "a", "$name/discarded/subject_02_session_01.yml" => "b",
+                       "$name/LICENSE.txt" => "c")
+        writeZip(joinpath(src, name * ".zip"), content)
+        dest = mktempdir()
+        DF._extract(joinpath(src, name * ".zip"), dest, name)
+        @test readTree(dest) == content
+    end
+end
+
+
+@testset "_oldFolders" begin
+    dir = mktempdir()
+    @test isempty(DF._oldFolders(joinpath(dir, "missing")))
+    for f ∈ ("Cho2017", "Cattan-PC", "Cho2017-None", "BNCI2014002-Train", "licenses", "Other")
+        mkpath(joinpath(dir, f))
+    end
+    write(joinpath(dir, "AlexMI"), "a file, not a folder")
+    # names kept in the current version (BNCI2014002-Train) are not old folders
+    @test Set(basename.(DF._oldFolders(dir))) == Set(["Cho2017", "Cattan-PC"])
 end
 
 
@@ -98,6 +127,9 @@ end
     contents = Dict(
         "DB$i" => Dict("DB$i/subject_0$j/data.txt" => "database $i, subject $j " ^ 1000 for j ∈ 1:3)
         for i ∈ 1:6)
+    # a name with spaces and parentheses, downloaded through a percent-encoded URL
+    spaced = "Cattan2019-Personal Computer (PC)"
+    contents[spaced] = Dict("$spaced/subject_01_session_01.yml" => "spaced " ^ 1000)
     for (name, files) ∈ contents
         writeZip(joinpath(src, name * ".zip"), files)
     end
@@ -121,6 +153,8 @@ end
 
     status = Dict(j.name => j.status[] for j ∈ jobs)
     @test all(status["DB$i"] == DF._DONE for i ∈ 1:5)
+    @test status[spaced] == DF._DONE
+    @test readTree(joinpath(dest, spaced)) == Dict("subject_01_session_01.yml" => "spaced " ^ 1000)
     @test status["DB6"] == DF._SKIPPED
     @test status["Missing"] == DF._FAILED
     @test status["Corrupt"] == DF._FAILED
@@ -141,7 +175,7 @@ end
 
     frac, txt = DF._progress(jobs)
     @test frac ≈ 1.0
-    @test occursin("5 of 7 databases done, 2 failed", txt)
+    @test occursin("6 of 8 databases done, 2 failed", txt)
 
     # nothing to download
     @test DF._runJobs!(DF._Job[]) == DF._Job[]

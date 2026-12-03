@@ -126,7 +126,7 @@ This document describes all the changes applied to downloaded Motor Imagery data
 
     - **Channel removal**: EMG channels removed
 
-## GrossWentrup2009
+## GrosseWentrup2009
 
 !!! details "show me"
 
@@ -144,7 +144,7 @@ This document describes all the changes applied to downloaded Motor Imagery data
 
     - No additional changes required
 
-## Lee2019MI
+## Lee2019_MI
 
 !!! details "show me"
 
@@ -182,8 +182,8 @@ This document describes all the changes applied to downloaded Motor Imagery data
     - **Data cleaning**: Samples with NaN and/or zero values removed
     - **Task selection**: Only imagined movement tasks included (Tasks 1 and 3 with executed movements excluded)
     - **Database separation**:
-    - **PhysionetMI-T2**: Task 2 (left_hand and right_hand classes) - Runs 4, 8, 12 concatenated
-    - **PhysionetMI-T4**: Task 4 (both_hands and feet classes) - Runs 6, 10, 14 concatenated
+    - **PhysionetMI-Task 2**: Task 2 (left_hand, right_hand and rest classes) - Runs 4, 8, 12 concatenated
+    - **PhysionetMI-Task 4**: Task 4 (both_hands, feet and rest classes) - Runs 6, 10, 14 concatenated
 
 ## Schirrmeister2017
 

@@ -43,12 +43,15 @@ Once a BCI paradigm is chosen (MI or P300), the following inclusion criteria can
 - the motor imagery classes (for MI paradigm only, as all P300 databases have the same classes)
 
 The table on the right lists the available databases given the current inclusion criteria, with
-the size of their ZIP archive (read from Zenodo, if reachable) and their status in the destination folder
+the size of their ZIP archive (read from the latest version of the Zenodo records, if reachable) and their status in the destination folder
 (✓ if already present). The check box at the beginning of each row selects the databases to be downloaded
 (all by default); the number and the total size of the selected databases are displayed above the table.
 
 The databases are downloaded in the folder *FII_BCI_Corpus* created in the *homedir*
-(e.g., `C:\\Users\\Name\\FII_BCI_Corpus` on Windows).
+(e.g., `C:\\Users\\Name\\FII_BCI_Corpus` on Windows), in subfolder *MI* or *P300*.
+Each database is extracted in a folder named `Database-Subset`, e.g., `Cho2017-None` (a database without subset),
+`BNCI2014002-Train` or `Cattan2019-Personal Computer (PC)`. The licenses of the databases are always downloaded
+with them, in subfolder *licenses* of the paradigm folder.
 This is the default location where [`corpusDir`](@ref) and [`selectDB`](@ref FIIBCIcorpus.Database.selectDB) look for the corpus.
 
 The **Choose path** button invokes a folder selection window to choose another folder where the corpus is to be downloaded.
@@ -61,6 +64,13 @@ In this case, the folder must be passed explicitly as argument `corpusdir` to fu
 If the **Overwrite existing data** check box is not checked (default), the databases will be downloaded only if a folder with the same name
 does not exist already. If you have previously downloaded the corpus and you want to update to a new version, check this box:
 the folders of the selected databases (only) are removed and downloaded again.
+
+!!! warning "Corpus downloaded before December 2026"
+    The databases have been renamed in the version of the corpus published in December 2026
+    (e.g., `Cho2017` → `Cho2017-None`, `Cattan-PC` → `Cattan2019-Personal Computer (PC)`).
+    The folders of the previous versions are signaled by the GUI and ignored by
+    [`selectDB`](@ref FIIBCIcorpus.Database.selectDB). Downloading the databases again with **Overwrite existing data**
+    checked is strongly recommended: the folders of the previous version of the selected databases are then removed as well.
 
 As soon as the **Download Now** button is pressed, the GUI automatically downloads the databases, extracts their contents, and removes the ZIP archives.
 The download runs in the background: the GUI stays responsive and the button is disabled until the download has ended.
@@ -87,12 +97,14 @@ is printed when the download has ended.
 
 (2) **Direct download of a single [Zenodo](https://zenodo.org/) record**
 
-Argument `url` must point to a Zenodo record page (e.g. "https://zenodo.org/records/17670014").
+Argument `url` must point to a Zenodo record page (e.g. "https://zenodo.org/records/17305329" for the latest version of
+the MI databases, "https://zenodo.org/records/17250465" for the P300 databases).
 
 All ZIP archives of the record are downloaded and extracted into folder `dest` (the *homedir* by default),
 as in the GUI: each database is extracted in its own folder, the ZIP archives are removed, the databases
 whose folder exists already in `dest` are skipped and up to `nDownloads` databases are downloaded at the same time.
-The other files of the record (e.g., documentation) are not downloaded.
+The other files of the record (e.g., documentation) are not downloaded. The archive *licenses.zip* of the record
+is extracted in folder *licenses*.
 
 A progress indicator is displayed in the REPL throughout the download and extraction process.
 
@@ -112,7 +124,7 @@ using FIIBCIcorpus
 
 downloadDB() # run the GUI
 
-downloadDB("https://zenodo.org/records/17670014")
+downloadDB("https://zenodo.org/records/17305329")
 
 downloadDB(["url1", "url2"], "/path/to/folder")
 ```

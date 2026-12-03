@@ -192,6 +192,40 @@ end
 
     @test_throws ErrorException selectDB(CORPUS, :SSVEP)
     @test_throws ErrorException selectDB(joinpath(CORPUS, "nonexistent"), :MI)
+
+    # layout of the FII BCI corpus since December 2026: `Database-Subset` folders holding `discarded/` and license files,
+    # folder `licenses` next to the databases; a folder of a previous version (`Cattan-PC`) is ignored with a warning
+    p300 = ["nontarget" => 1, "target" => 2]
+    tpc = ["nontarget" => 600, "target" => 120]
+    root = joinpath(mktempdir(), "P300")
+    db = joinpath(root, "Cattan2019-Personal Computer (PC)")
+    for s ∈ 1:2
+        writeSession(db, "subject_0$(s)_session_01"; database = "Cattan2019", paradigm = "P300", subject = s,
+                     condition = "Personal Computer (PC)", labels = p300, trialsperclass = tpc)
+    end
+    writeSession(joinpath(db, "discarded"), "subject_03_session_01"; database = "Cattan2019", paradigm = "P300",
+                 subject = 3, condition = "Personal Computer (PC)", labels = p300, trialsperclass = tpc)
+    foreach(f -> write(joinpath(db, f), "license"), ("LICENSE.txt", "NOTICE.md"))
+    writeSession(joinpath(root, "bi2014a-None"), "subject_01_session_01"; database = "bi2014a", paradigm = "P300",
+                 subject = 1, labels = p300, trialsperclass = tpc)
+    mkpath(joinpath(root, "licenses", "Cattan2019"))
+    foreach(f -> write(joinpath(root, "licenses", f), "license"), ("LICENSES.csv", "README.md", "Cattan2019/LICENSE.txt"))
+    writeSession(joinpath(root, "Cattan-PC"), "subject_01_session_01"; database = "Cattan2019", paradigm = "P300",
+                 subject = 1, condition = "PC", labels = p300, trialsperclass = tpc)
+    dbs = @test_logs (:warn, r"previous version.*Cattan-PC"s) match_mode = :any selectDB(root, :P300; summarize = false)
+    @test Set((d.dbName, d.condition) for d ∈ dbs) == Set([("Cattan2019", "Personal Computer (PC)"), ("bi2014a", "None")])
+    # the sessions of `discarded/` are not selected
+    @test basename.(only(d for d ∈ dbs if d.dbName == "Cattan2019").files) == ["subject_01_session_01.npz", "subject_02_session_01.npz"]
+    # condition "None" (no subset) is not printed
+    out = mktemp() do path, io
+        redirect_stdout(io) do
+            selectDB(root, :P300; summarize = false, verbose = true)
+        end
+        flush(io)
+        read(path, String)
+    end
+    @test occursin("• Cattan2019 - Personal Computer (PC)", out)
+    @test occursin("• bi2014a\n", out) || occursin("• bi2014a\r\n", out)
 end
 
 

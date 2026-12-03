@@ -1,6 +1,6 @@
 | Documentation | CI | EEG BCI Data | Ecosystem |
 |:-----:|:-----:|:-----:|:-----:|
-| [![](https://img.shields.io/badge/docs-dev-blue.svg)](https://fhmdmi.github.io/FIIBCIcorpus.jl/dev/) | [![CI](https://github.com/FhmDmi/FIIBCIcorpus.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/FhmDmi/FIIBCIcorpus.jl/actions/workflows/CI.yml) [![codecov](https://codecov.io/gh/FhmDmi/FIIBCIcorpus.jl/graph/badge.svg)](https://codecov.io/gh/FhmDmi/FIIBCIcorpus.jl) | [![](https://img.shields.io/badge/Motor_Imagery-blue.svg)](https://doi.org/10.5281/zenodo.17801878) [![](https://img.shields.io/badge/P300-blue.svg)](https://doi.org/10.5281/zenodo.17250465) | [![](https://img.shields.io/badge/Eegle-blue.svg)](https://github.com/Marco-Congedo/Eegle.jl) |
+| [![](https://img.shields.io/badge/docs-dev-blue.svg)](https://fhmdmi.github.io/FIIBCIcorpus.jl/dev/) | [![CI](https://github.com/FhmDmi/FIIBCIcorpus.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/FhmDmi/FIIBCIcorpus.jl/actions/workflows/CI.yml) [![codecov](https://codecov.io/gh/FhmDmi/FIIBCIcorpus.jl/graph/badge.svg)](https://codecov.io/gh/FhmDmi/FIIBCIcorpus.jl) | [![](https://img.shields.io/badge/Motor_Imagery-blue.svg)](https://doi.org/10.5281/zenodo.17305329) [![](https://img.shields.io/badge/P300-blue.svg)](https://doi.org/10.5281/zenodo.17250465) | [![](https://img.shields.io/badge/Eegle-blue.svg)](https://github.com/Marco-Congedo/Eegle.jl) |
 
 # FIIBCIcorpus
 

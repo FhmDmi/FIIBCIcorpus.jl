@@ -664,7 +664,9 @@ Return the selected databases as a list of [`InfoDB`](@ref) structures,
 wherein the `InfoDB.files` field lists the included sessions only.
 
 **Arguments**
-- `corpusdir`: the directory on the local computer where to start the search. Any folder in this directory is a candidate [database](@ref "database") to be selected.
+- `corpusdir`: the directory on the local computer where to start the search. Any folder in this directory is a candidate [database](@ref "database") to be selected,
+  except folder *licenses* (licenses of the databases of the FII BCI corpus) and the folders of a version of the FII BCI corpus
+  published before December 2026, which are ignored with a warning (see [`downloadDB`](@ref FIIBCIcorpus.DownloadFII.downloadDB)).
 
 !!! tip "Smart Search"
     If a folder with the same name of the paradigm (for example: "MI") is found in `corpusdir`, the search starts therein
@@ -797,7 +799,13 @@ function selectDB(corpusdir     :: String,
     isdir(paradigmDir) && (corpusdir = paradigmDir)
     !isdir(corpusdir) && error("FIIBCIcorpus.Database, function `selectDB`: the provided directory `corpusdir` is not valid. Please check: $corpusdir") 
 
-    dbDirs = FIIBCIcorpus.FileUtils._getFoldersInDir(corpusdir)
+    # the licenses of the FII BCI corpus and the databases of its versions published before December 2026 are not candidates
+    oldDirs = FIIBCIcorpus.DownloadFII._oldFolders(corpusdir)
+    isempty(oldDirs) || @warn "FIIBCIcorpus.Database, function `selectDB`: the following folders come from a previous version of the FII BCI corpus, whose databases have been renamed, and are ignored. Download the databases again with `downloadDB()`, checking \"Overwrite existing data\", which deletes these folders:
+$(join(oldDirs, "
+"))"
+    dbDirs = filter(d -> basename(d) != FIIBCIcorpus.DownloadFII.LICENSES && d ∉ oldDirs,
+                    FIIBCIcorpus.FileUtils._getFoldersInDir(corpusdir))
     isempty(dbDirs) && error("FIIBCIcorpus.Database, function `selectDB`: No database found in the directory: $corpusdir")
 
     # Check paradigm and classes requirements - no error for MI/ERP without classes
@@ -918,7 +926,8 @@ function selectDB(corpusdir     :: String,
         println("$(repeat("═", 50))")
         println("✓ $(length(selectedDB)) database(s) selected (Database - Condition):")
         for db in selectedDB
-            println("  • $(db.dbName) - $(db.condition)")
+            # condition "None" means that the database has no subset
+            println("  • $(db.dbName)" * (db.condition == "None" ? "" : " - $(db.condition)"))
         end
         println(repeat("═", 50))
     end

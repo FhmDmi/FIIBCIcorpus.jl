@@ -65,8 +65,8 @@ This document describes all the changes applied to downloaded P300 databases fro
     - **Channel merging**: Original file contained separate nontarget and target stimulation channels (both using value 1 at the beginning of the trial). These were merged into a single stimulation channel with standardized labels.
     - **Channel removal**: Event channel and two irrelevant final columns removed
     - **Database separation**:
-    - **Cattan2019-PC**: P300 signals displayed on personal computer
-    - **Cattan2019-VR**: P300 signals displayed on VR headset
+    - **Cattan2019-Personal Computer (PC)**: P300 signals displayed on personal computer
+    - **Cattan2019-Virtual Reality (VR)**: P300 signals displayed on VR headset
 
 ## EPFLP300
 
@@ -87,10 +87,10 @@ This document describes all the changes applied to downloaded P300 databases fro
     - **Referencing**: Referencing was done substracting the mean of both Mastoid electrodes (MA1 and MA2) as it was done in the original paper.
     - **Channel removal**: MA1 and MA2 were removed after referencing
     - **Database separation**: 4 sessions with 6 runs per subject. Sessions were experimentally identical, but runs differed based on target image focus.
-    - **Separated into 6 databases**: EPFLP300-1 to EPFLP300-6, corresponding to different target images (e.g., run 1 focused on television image)
+    - **Separated into 6 databases**: EPFLP300-Run 1 - Television, EPFLP300-Run 2 - Telephone, EPFLP300-Run 3 - Lamp, EPFLP300-Run 4 - Door, EPFLP300-Run 5 - Window and EPFLP300-Run 6 - Radio, corresponding to different target images
     - **Sequence Balancing**: To address the target/non-target ratio imbalance and insufficient signal length at the end of the recording, the goal was to indentify incomplete sequences using a modulo 12 calculation on the stimulation channel. The final fix involved excluding (by setting labels to 0) both these residual trials and the last 12 trials of the final block. This restored the strict 5:1 ratio while ensuring that every retained stimulus met the minimum window length requirement for epoch extraction.
 
-## Lee2019ERP
+## Lee2019_ERP
 
 !!! details "show me"
 
@@ -108,8 +108,8 @@ This document describes all the changes applied to downloaded P300 databases fro
 
     - **Channel removal**: EMG channels removed
     - **Database separation**:
-    - **Lee2019ERP-Train**: User copy-spelled "NEURAL NETWORKS AND DEEP LEARNING" (classifier training)
-    - **Lee2019ERP-Test**: User copy-spelled "PATTERN RECOGNITION MACHINE LEARNING" (classifier testing)
+    - **Lee2019_ERP-Train**: User copy-spelled "NEURAL NETWORKS AND DEEP LEARNING" (classifier training)
+    - **Lee2019_ERP-Test**: User copy-spelled "PATTERN RECOGNITION MACHINE LEARNING" (classifier testing)
 
 ## bi2012
 
@@ -131,8 +131,8 @@ This document describes all the changes applied to downloaded P300 databases fro
     - **Channel merging**: Original file contained separate nontarget and target stimulation channels (both using value 1 at trial beginning). These were merged into a single stimulation channel with standardized labels.
     - **Channel removal**: Fz channel (ground) removed
     - **Database separation**:
-    - **bi2012-T**: Offline training session (offline, predefined target sequence)
-    - **bi2012-O**: Online testing session (online, randomized sequence)
+    - **bi2012-Training**: Offline training session (offline, predefined target sequence)
+    - **bi2012-Online**: Online testing session (online, randomized sequence)
 
 ## bi2013a
 
@@ -151,10 +151,10 @@ This document describes all the changes applied to downloaded P300 databases fro
     **Specific Treatments:**
 
     - **Database separation**: 4 sessions with different experimental conditions:
-    - **bi2013a-NAT**: Non-Adaptive Training (offline, predefined target sequence)
-    - **bi2013a-NAO**: Non-Adaptive Online (online, randomized sequence)
-    - **bi2013a-AT**: Adaptive Training (offline, predefined target sequence)
-    - **bi2013a-AO**: Adaptive Online (online, randomized sequence)
+    - **bi2013a-Non Adaptative - Training**: Non-Adaptive Training (offline, predefined target sequence)
+    - **bi2013a-Non Adaptative - Online**: Non-Adaptive Online (online, randomized sequence)
+    - **bi2013a-Adaptative - Training**: Adaptive Training (offline, predefined target sequence)
+    - **bi2013a-Adaptative - Online**: Adaptive Online (online, randomized sequence)
 
 ## bi2014a
 
@@ -212,6 +212,6 @@ This document describes all the changes applied to downloaded P300 databases fro
 
     - **Channel merging**: Original file contained separate non-target and target stimulation channels (both using value 1 at trial beginning). These were merged into a single stimulation channel with standardized labels.
     - **Database separation**: 3 sessions with different flash durations (different experimental conditions):
-    - **bi2015a-1**: 110ms flash duration
-    - **bi2015a-2**: 80ms flash duration
-    - **bi2015a-3**: 50ms flash duration
+    - **bi2015a-Flash Duration 110ms**: 110ms flash duration
+    - **bi2015a-Flash Duration 80ms**: 80ms flash duration
+    - **bi2015a-Flash Duration 50ms**: 50ms flash duration

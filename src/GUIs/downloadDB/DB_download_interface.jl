@@ -11,22 +11,29 @@ include("db_catalog.jl")
 include("styles.jl")
 
 
-# Size in bytes of the zip archive of each database of the catalog, read from the Zenodo API.
-# Return an empty dictionary if Zenodo cannot be reached (e.g., offline).
-function _catalogSizes()
-    sizes = Dict{String, Int}()
-    for path ∈ (MIpath, P300path)
+# Download URL and size in bytes of the zip archives of the latest version of the MI and P300 records,
+# read from the Zenodo API, as a dictionary (paradigm, archive name without ".zip") => (url, size).
+# The URLs given by Zenodo are percent-encoded (the names hold spaces and parentheses).
+# A record that cannot be read (e.g., offline) is missing from the dictionary.
+function _recordFiles()
+    files = Dict{Tuple{Symbol, String}, @NamedTuple{url::String, size::Int}}()
+    for (paradigm, record) ∈ ((:MI, MI_RECORD), (:P300, P300_RECORD))
         try
-            resp = HTTP.get(replace(path, r"/files/$" => ""))
+            resp = HTTP.get(record)
             for f ∈ JSON.parse(String(resp.body))["files"]
-                sizes[replace(f["key"], r"\.zip$" => "")] = f["size"]
+                endswith(f["key"], ".zip") || continue
+                files[(paradigm, replace(f["key"], r"\.zip$" => ""))] = (url = f["links"]["self"], size = f["size"])
             end
         catch e
-            @warn "FIIBCIcorpus.DownloadFII, function downloadDB: the size of the databases could not be read from Zenodo" exception = e
+            @warn "FIIBCIcorpus.DownloadFII, function downloadDB: the $(paradigm) record could not be read from Zenodo" exception = e
         end
     end
-    return sizes
+    return files
 end
+
+# Warn that `folders` come from a version of the corpus published before December 2026.
+_warnOldFolders(folders) = isempty(folders) ||
+    @warn "FIIBCIcorpus.DownloadFII, function downloadDB: the following folders come from a previous version of the FII BCI corpus, whose databases have been renamed. They are ignored by `selectDB`. It is strongly recommended to download the databases again with \"Overwrite existing data\" checked, which deletes these folders:\n$(join(folders, "\n"))"
 
 # Status text of a job shown in the GUI table
 function _statusText(job::_Job)
@@ -55,9 +62,10 @@ function _downloadDB(; nDownloads::Int = 4)
 
     app = App() do session
 
-        # sizes of the databases, read from Zenodo without delaying the rendering
-        sizes = Observable(Dict{String, Int}())
-        @async sizes[] = _catalogSizes()
+        # URL and size of the archives, read from Zenodo without delaying the rendering
+        files = Observable(Dict{Tuple{Symbol, String}, @NamedTuple{url::String, size::Int}}())
+        @async files[] = _recordFiles()
+        _size(fs, db) = haskey(fs, (db.paradigm, db.name)) ? fs[(db.paradigm, db.name)].size : nothing
 
         # state of each database, kept when the filters change
         selected = Dict(db.name => Observable(true) for db ∈ DB_CATALOG)
@@ -65,6 +73,7 @@ function _downloadDB(; nDownloads::Int = 4)
         progress = Dict(db.name => Observable(0.0) for db ∈ DB_CATALOG)
         running  = Observable(false)
         message  = Observable("")
+        oldMessage = Observable("")
         totalProgress = Observable(0.0)
         totalText     = Observable("")
 
@@ -137,12 +146,25 @@ function _downloadDB(; nDownloads::Int = 4)
                 return
             end
 
-            basepath(db) = joinpath(root[], CORPUS_DIR, string(db.paradigm))
+            # the archives may not have been read yet, or Zenodo was not reachable when the GUI was rendered
+            isempty(files[]) && (files[] = _recordFiles())
+            fs = files[]
+            paradigms = unique(db.paradigm for db ∈ dbs)
+            if any(p -> !any(k -> k[1] == p, keys(fs)), paradigms)
+                message[] = "✗ The Zenodo record could not be read (see the REPL). Check the connection and try again."
+                return
+            end
+
+            basepath(p::Symbol) = joinpath(root[], CORPUS_DIR, string(p))
+            basepath(db::DBMeta) = basepath(db.paradigm)
 
             if overwrite_checkbox.value[]
                 @info "Overwrite enabled — removing the existing folders of the selected databases first..."
-                for db ∈ dbs
-                    folder = joinpath(basepath(db), db.name)
+                # the folder of a database in a previous version of the corpus is removed as well,
+                # and so is the licenses folder, which is downloaded again with the databases
+                folders = [[joinpath(basepath(db), n) for db ∈ dbs for n ∈ unique((db.name, db.oldName))];
+                           [joinpath(basepath(p), LICENSES) for p ∈ paradigms]]
+                for folder ∈ folders
                     if isdir(folder)
                         println("Removing existing folder: $(folder)")
                         rm(folder; force = true, recursive = true)
@@ -151,6 +173,7 @@ function _downloadDB(; nDownloads::Int = 4)
             else
                 @info "Overwrite disabled — keeping existing data."
             end
+            _warnOldFolders(reduce(vcat, (_oldFolders(basepath(p)) for p ∈ paradigms)))
 
             println()
             println(titleFont, "Selected databases:", defaultFont)
@@ -159,7 +182,13 @@ function _downloadDB(; nDownloads::Int = 4)
             end
             println()
 
-            jobs = [_Job(db.name, db.url, basepath(db), get(sizes[], db.name, 0)) for db ∈ dbs]
+            missingDBs = [db.name for db ∈ dbs if !haskey(fs, (db.paradigm, db.name))]
+            isempty(missingDBs) || @warn "FIIBCIcorpus.DownloadFII, function downloadDB: the following databases are not in the Zenodo record and are not downloaded: $(join(missingDBs, ", "))"
+            # the licenses of the databases of a paradigm are always downloaded with them
+            jobs = [[_Job(db.name, fs[(db.paradigm, db.name)].url, basepath(db), fs[(db.paradigm, db.name)].size)
+                     for db ∈ dbs if haskey(fs, (db.paradigm, db.name))];
+                    [_Job(LICENSES, fs[(p, LICENSES)].url, basepath(p), fs[(p, LICENSES)].size)
+                     for p ∈ paradigms if haskey(fs, (p, LICENSES))]]
             running[] = true
             message[] = "Downloading in $(joinpath(root[], CORPUS_DIR))…"
 
@@ -182,15 +211,15 @@ function _downloadDB(; nDownloads::Int = 4)
         end
 
         # Summary of the selected databases
-        selectionSummary = map(filtered, sizes, values(selected)...) do dbs, sz, _...
+        selectionSummary = map(filtered, files, values(selected)...) do dbs, fs, _...
             sel = [db for db ∈ dbs if selected[db.name][]]
-            nUnknown = count(db -> !haskey(sz, db.name), sel)
-            txt = "$(length(sel)) of $(length(dbs)) databases selected, $(_fmtSize(sum(db -> get(sz, db.name, 0), sel; init = 0)))"
+            nUnknown = count(db -> isnothing(_size(fs, db)), sel)
+            txt = "$(length(sel)) of $(length(dbs)) databases selected, $(_fmtSize(sum(db -> something(_size(fs, db), 0), sel; init = 0)))"
             nUnknown > 0 ? txt * " (size unknown for $(nUnknown))" : txt
         end
 
         # Formats the filtered database list into a styled Bonito dashboard table.
-        displayList = map(filtered, sizes, destination) do dbs, sz, dest
+        displayList = map(filtered, files, destination) do dbs, fs, dest
             # the status of the databases not being downloaded reflects the destination folder
             if !running[]
                 for db ∈ dbs
@@ -198,6 +227,9 @@ function _downloadDB(; nDownloads::Int = 4)
                     progress[db.name][] = 0.0
                 end
             end
+            old = _oldFolders(dest)
+            oldMessage[] = isempty(old) ? "" :
+                "⚠️ Folders of a previous version of the corpus found in the destination folder ($(join(basename.(old), ", "))): they are ignored by selectDB. Checking \"Overwrite existing data\" before downloading is strongly recommended: it deletes them."
 
             # Header
             header = D.FlexRow(
@@ -218,7 +250,7 @@ function _downloadDB(; nDownloads::Int = 4)
                         DOM.div(D.Text(db.paradigm),              style = rows_style_1),
                         DOM.div(D.Text(string(db.minTrials)),     style = rows_style_1),
                         DOM.div(D.Text(join(db.classes, ", ")),   style = rows_style_2),
-                        DOM.div(D.Text(haskey(sz, db.name) ? _fmtSize(sz[db.name]) : "–"), style = rows_style_1),
+                        DOM.div(D.Text(isnothing(_size(fs, db)) ? "–" : _fmtSize(_size(fs, db))), style = rows_style_1),
                         DOM.div(
                             DOM.span(status[db.name]),
                             DOM.progress(; value = progress[db.name], max = 1, style = row_progress_style,
@@ -239,7 +271,8 @@ function _downloadDB(; nDownloads::Int = 4)
             D.FlexRow(
                 D.Card(D.FlexCol(D.Title("Database options"), dropdown, mintrials, checkbox_widgets,
                                  "Destination folder: ", DOM.div(destination; style = path_style), path_button,
-                                 overwrite_checkbox, download_button, DOM.div(message; style = message_style))),
+                                 overwrite_checkbox, DOM.div(oldMessage; style = warning_style),
+                                 download_button, DOM.div(message; style = message_style))),
                 D.Card(D.FlexCol(D.Title("Selected Databases "),
                                  DOM.div(selectionSummary),
                                  DOM.div(DOM.progress(; value = totalProgress, max = 1, style = total_progress_style),
