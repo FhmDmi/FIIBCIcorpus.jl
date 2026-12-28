@@ -80,9 +80,24 @@ end
 end
 
 
+# Display keeping the objects it receives, instead of showing them
+struct TestDisplay <: AbstractDisplay
+    shown::Vector{Any}
+end
+Base.display(d::TestDisplay, x) = (push!(d.shown, x); nothing)
+
 @testset "downloadDB GUI" begin
-    @test downloadDB() isa DF.Bonito.App
-    @test downloadDB(; nDownloads = 2) isa DF.Bonito.App
+    @test DF._downloadDB() isa DF.Bonito.App
+    # the GUI is displayed by `downloadDB` itself (e.g., when called in a function or with a final semicolon)
+    d = TestDisplay([])
+    pushdisplay(d)
+    try
+        @test downloadDB() === nothing
+        @test downloadDB(; nDownloads = 2) === nothing
+    finally
+        popdisplay(d)
+    end
+    @test length(d.shown) == 2 && all(x -> x isa DF.Bonito.App, d.shown)
 end
 
 
@@ -310,6 +325,20 @@ end
 end
 
 
+@testset "_readRecord" begin
+    # reader failing `n` times (as when Zenodo interrupts the request), then returning one archive
+    calls = Bool[]
+    v = (record = 1, published = "2026-12-02", md5 = "a")
+    reader(n) = (paradigms; verbose) -> (push!(calls, verbose); length(calls) ≤ n ? Dict() : Dict((only(paradigms), "A") => v))
+    @test haskey(DF._readRecord(:MI; retries = 3, delay = 0, read = reader(2)), (:MI, "A"))
+    @test calls == [false, false, false] # the failures are not warned if a later attempt succeeds
+    empty!(calls)
+    @test isempty(DF._readRecord(:MI; retries = 2, delay = 0, read = reader(10)))
+    @test calls == [false, false, true]  # warned once
+    @test DF._recordText(:read) == "" && all(!isempty, DF._recordText.((:reading, :failed)))
+end
+
+
 @testset "_statusText and _fmtSize" begin
     job = DF._Job("DB", "file:///DB.zip", mktempdir(), 200)
     @test DF._statusText(job) == "queued"
@@ -351,13 +380,108 @@ end
 end
 
 
-@testset "corpusDir" begin
-    home = mktempdir()
+# All the tests writing the path of the corpus run in a temporary homedir: the one of the user is never modified.
+@testset "_corpusFolder" begin
+    root = mktempdir()
+    dir(p...) = joinpath(root, p...)
+    foreach(mkpath, (dir("A", "MI", "AlexMI-None"), dir("B", "FII_BCI_Corpus", "P300"), dir("C", "FII_BCI_Corpus"),
+                     dir("D", "MI"), dir("E", "FII_BCI_Corpus", "FII_BCI_Corpus", "MI")))
+    # corpus folder, whatever its name, with or without trailing separator
+    @test DF._corpusFolder(dir("A")) == DF._corpusFolder(joinpath(dir("A"), "")) == dir("A")
+    @test DF._corpusFolder(dir("B", "FII_BCI_Corpus")) == dir("B", "FII_BCI_Corpus")
+    # folder of a paradigm
+    @test DF._corpusFolder(dir("A", "MI")) == dir("A")
+    # folder holding the corpus folder, or where it is to be created
+    @test DF._corpusFolder(dir("B")) == dir("B", "FII_BCI_Corpus")
+    @test DF._corpusFolder(dir("new")) == dir("new", "FII_BCI_Corpus")
+    # an empty folder FII_BCI_Corpus is not nested in another one
+    @test DF._corpusFolder(dir("C", "FII_BCI_Corpus")) == dir("C", "FII_BCI_Corpus")
+    # folder named as a paradigm, but without databases of the corpus
+    @test DF._corpusFolder(dir("D", "MI")) == dir("D", "MI", "FII_BCI_Corpus")
+    # corpus folder nested by the versions of the GUI earlier than 0.2.0
+    @test DF._corpusFolder(dir("E", "FII_BCI_Corpus")) == dir("E", "FII_BCI_Corpus", "FII_BCI_Corpus")
+end
+
+
+@testset "registerCorpus and dirCorpus" begin
+    home, elsewhere = mktempdir(), mktempdir()
     withHome(home) do
         @test homedir() == home
-        # not found: warning, no prompt since tests are not interactive
-        @test_logs (:warn,) @test corpusDir() === nothing
-        mkpath(joinpath(home, "FII_BCI_Corpus"))
-        @test corpusDir() == joinpath(home, "FII_BCI_Corpus")
+        # not found: warning giving the two choices
+        @test_logs (:warn, r"no folder.*registerCorpus\(path\).*downloadDB\(\)"s) @test dirCorpus() === nothing
+
+        # nothing registered: folder of the homedir, where the previous versions of the package looked for the corpus
+        old = mkpath(joinpath(home, "FII_BCI_Corpus"))
+        @test dirCorpus() == old
+        @test !isfile(DF._configFile())
+
+        # registered folder, with spaces and non-ASCII characters
+        dir = joinpath(elsewhere, "Documents", "My Data", "Données EEG", "FII_BCI_Corpus")
+        mkpath(joinpath(dir, "MI", "AlexMI-None"))
+        @test (@test_logs (:info, r"is registered") registerCorpus(dir)) == dir
+        @test dirCorpus() == dir
+        @test DF._configFile() == joinpath(home, ".FIIBCIcorpus.json")
+        @test DF.JSON.parse(read(DF._configFile(), String))["corpus"] == dir
+
+        # a folder that does not hold the corpus is rejected and the registered one is kept
+        @test_throws ArgumentError registerCorpus(elsewhere)
+        @test_throws ArgumentError registerCorpus(joinpath(elsewhere, "missing"))
+        @test dirCorpus() == dir
+
+        # a new folder replaces the previous one
+        other = joinpath(elsewhere, "My corpus")
+        mkpath(joinpath(other, "P300"))
+        @test_logs (:info, r"It replaces") registerCorpus(other)
+        @test dirCorpus() == other
+
+        # registered folder not available: no silent fallback to the homedir, the path is kept
+        mv(other, other * " moved")
+        @test_logs (:warn, r"does not exist.*My corpus"s) @test dirCorpus() === nothing
+        mv(other * " moved", other)
+        @test dirCorpus() == other
+
+        # unreadable files are ignored
+        for content ∈ ("not json", "{}", "[]", "")
+            write(DF._configFile(), content)
+            @test_logs (:warn, r"cannot be read") @test dirCorpus() == old
+        end
     end
+end
+
+
+@testset "_registerDownload" begin
+    home, dest = mktempdir(), mktempdir()
+    mkpath(joinpath(dest, "MI", "AlexMI-None"))
+    job(name, status) = (j = DF._Job(name, "", ""); j.status[] = status; j)
+    withHome(home) do
+        # nothing is registered if no database has been downloaded
+        @test DF._registerDownload(dest, [job("AlexMI-None", DF._FAILED), job(DF.LICENSES, DF._DONE)]) == ""
+        @test !isfile(DF._configFile())
+        for status ∈ (DF._DONE, DF._SKIPPED)
+            rm(DF._configFile(); force = true)
+            @test occursin(dest, DF._registerDownload(dest, [job("AlexMI-None", status)]))
+            @test dirCorpus() == dest
+        end
+        # a failure is reported without error
+        rm(DF._configFile()); mkpath(DF._configFile())
+        @test_logs (:warn, r"could not be registered") @test occursin("⚠️", DF._registerDownload(dest, [job("AlexMI-None", DF._DONE)]))
+    end
+end
+
+
+@testset "the registered folder is found by another Julia process" begin
+    home, dest = mktempdir(), mktempdir()
+    mkpath(joinpath(dest, "MI", "AlexMI-None"))
+    withHome(() -> registerCorpus(dest), home)
+    # the depot and the environment are in the homedir by default: they are passed explicitly
+    env = ["USERPROFILE" => home, "HOME" => home, "JULIA_DEPOT_PATH" => join(DEPOT_PATH, Sys.iswindows() ? ';' : ':'),
+           "JULIA_LOAD_PATH" => join(Base.load_path(), Sys.iswindows() ? ';' : ':')]
+    julia(args...) = addenv(`$(Base.julia_cmd()) --startup-file=no $args`, env...)
+    @test read(julia("-e", "using FIIBCIcorpus; print(dirCorpus())"), String) == dest
+
+    # loading the package warns if the corpus is not found, in interactive sessions only
+    rm(joinpath(home, ".FIIBCIcorpus.json"))
+    stderrOf(cmd) = (io = IOBuffer(); run(pipeline(cmd; stdout = devnull, stderr = io)); String(take!(io)))
+    @test !occursin("registerCorpus(path)", stderrOf(julia("-e", "using FIIBCIcorpus")))
+    @test occursin("registerCorpus(path)", stderrOf(julia("-i", "-e", "using FIIBCIcorpus; exit()")))
 end

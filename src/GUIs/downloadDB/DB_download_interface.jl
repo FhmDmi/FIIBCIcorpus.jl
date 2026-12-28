@@ -39,6 +39,20 @@ function _recordFiles(paradigms = (:MI, :P300); timeout::Real = Inf, verbose::Bo
     return files
 end
 
+# `_recordFiles` for one paradigm, trying again up to `retries` times, waiting `delay`, 2`delay`, 4`delay`, ... seconds:
+# Zenodo is sometimes very slow and interrupts the request. The dictionary is empty if all attempts fail (warned once).
+function _readRecord(paradigm::Symbol; retries::Int = 4, delay::Real = 1, read = _recordFiles)
+    for attempt ∈ 0:retries
+        files = read((paradigm,); verbose = attempt == retries)
+        (!isempty(files) || attempt == retries) && return files
+        sleep(delay * 2^attempt)
+    end
+end
+
+# Text shown in the GUI about the reading of the Zenodo record of the selected paradigm
+_recordText(state::Symbol) = state == :reading ? "⏳ Reading the list of the archives from Zenodo (it may take a few minutes if Zenodo is slow)…" :
+                             state == :failed ? "✗ The list of the archives could not be read from Zenodo. Press \"Download Now\" to try again." : ""
+
 # Latest versions of the archives of the record of `paradigm` (name => version), from the files of `_recordFiles`
 _latestVersions(files, paradigm) = Dict{String, _Version}(n => f.version for ((p, n), f) ∈ files if p == paradigm)
 _latestVersions(paradigm::Symbol; timeout::Real = 5) = _latestVersions(_recordFiles((paradigm,); timeout, verbose = false), paradigm)
@@ -86,6 +100,18 @@ function _updateGUI!(jobs, status, progress, totalProgress, totalText)
 end
 
 
+# Register the corpus folder `dir` after the download `jobs`, if it holds at least one of their databases.
+# Return the text to be shown in the GUI. A failure is reported, but the databases have been downloaded anyway.
+function _registerDownload(dir, jobs)
+    any(j -> _isDB(j) && j.status[] ∈ (_DONE, _SKIPPED), jobs) || return ""
+    try
+        return " The corpus folder is registered: $(registerCorpus(dir))"
+    catch e
+        @warn "FIIBCIcorpus.DownloadFII, function downloadDB: the corpus folder could not be registered. Pass it to `selectDB` as argument `corpusdir`: $(dir)" exception = e
+        return " ⚠️ The corpus folder could not be registered (see the REPL)."
+    end
+end
+
 # Launches the interactive GUI to browse, filter and download databases from the FII BCI corpus.
 function _downloadDB(; nDownloads::Int = 4)
 
@@ -93,7 +119,15 @@ function _downloadDB(; nDownloads::Int = 4)
 
         # URL and size of the archives, read from Zenodo without delaying the rendering
         files = Observable(Dict{Tuple{Symbol, String}, _RecordFile}())
-        @async files[] = _recordFiles()
+        # the records are read independently: each one is shown as soon as it is available
+        recordState = Dict(p => Observable(:reading) for p ∈ (:MI, :P300))
+        function readRecord(p)
+            recordState[p][] = :reading
+            fs = _readRecord(p)
+            isempty(fs) || (files[] = merge(files[], fs))
+            recordState[p][] = isempty(fs) ? :failed : :read
+        end
+        foreach(p -> (@async readRecord(p)), keys(recordState))
         _size(fs, db) = haskey(fs, (db.paradigm, db.name)) ? fs[(db.paradigm, db.name)].size : nothing
 
         # state of each database, kept when the filters change
@@ -145,29 +179,31 @@ function _downloadDB(; nDownloads::Int = 4)
             filterDB(p; classes = (p == :MI && !isempty(cls)) ? cls : nothing, minTrials = max(t, 0))
         end
 
-        ### Destination: <root>/FII_BCI_Corpus/<paradigm>
-        # default root folder, evaluated when the GUI is rendered (not at precompilation time)
-        root = Observable(homedir())
-        destination = map((r, p) -> joinpath(r, CORPUS_DIR, string(p)), root, dropdown.value)
+        ### Destination: <corpus>/<paradigm>
+        # the registered corpus folder, if any, evaluated when the GUI is rendered (not at precompilation time)
+        corpus = Observable(something(_registeredDir(), joinpath(homedir(), CORPUS_DIR)))
+        destination = map((c, p) -> joinpath(c, string(p)), corpus, dropdown.value)
 
         # Lets the user choose the destination folder via native OS file dialog.
         path_button = Button("Choose path "; style = path_button_style)
 
         on(path_button.value) do click::Bool
             click || return
-            folder = pick_folder()
-            # `pick_folder` returns "" if the dialog is cancelled
-            if folder === nothing || isempty(folder)
-                @info "No folder chosen. The corpus will be downloaded in $(joinpath(root[], CORPUS_DIR))"
+            folder = try
+                pick_folder()
+            catch e
+                @error "FIIBCIcorpus.DownloadFII, function downloadDB: the folder selection window could not be opened" exception = e
+                message[] = "✗ The folder selection window could not be opened (see the REPL)."
                 return
             end
-            root[] = folder
-            println()
-            @info "The corpus will be downloaded in $(joinpath(folder, CORPUS_DIR))"
-            # only the default location is found automatically by `corpusDir`
-            if normpath(folder) != normpath(homedir())
-                @info "This is not the default location. Pass `corpusdir = \"$(joinpath(folder, CORPUS_DIR))\"` to `selectDB` to use this corpus."
+            # `pick_folder` returns "" if the dialog is cancelled
+            if folder === nothing || isempty(folder)
+                @info "No folder chosen. The corpus will be downloaded in $(corpus[])"
+                return
             end
+            corpus[] = _corpusFolder(folder)
+            println()
+            @info "The corpus will be downloaded in $(corpus[])"
         end
 
         # Handles deletion of existing downloaded folders when enabled.
@@ -184,16 +220,18 @@ function _downloadDB(; nDownloads::Int = 4)
                 return
             end
 
-            # the archives may not have been read yet, or Zenodo was not reachable when the GUI was rendered
-            isempty(files[]) && (files[] = _recordFiles())
+            # the archives may not have been read yet, or Zenodo could not be read: in this case it is read again
             fs = files[]
             paradigms = unique(db.paradigm for db ∈ dbs)
-            if any(p -> !any(k -> k[1] == p, keys(fs)), paradigms)
-                message[] = "✗ The Zenodo record could not be read (see the REPL). Check the connection and try again."
+            unread = [p for p ∈ paradigms if recordState[p][] != :read]
+            if !isempty(unread)
+                foreach(p -> recordState[p][] == :failed && (@async readRecord(p)), unread)
+                message[] = "⚠️ The list of the archives is being read from Zenodo. Press \"Download Now\" again once the sizes are displayed."
                 return
             end
 
-            basepath(p::Symbol) = joinpath(root[], CORPUS_DIR, string(p))
+            folder = corpus[] # another folder may be chosen during the download
+            basepath(p::Symbol) = joinpath(folder, string(p))
             basepath(db::DBMeta) = basepath(db.paradigm)
 
             if overwrite_checkbox.value[]
@@ -231,7 +269,7 @@ function _downloadDB(; nDownloads::Int = 4)
             jobs = [[job(db.paradigm, db.name) for db ∈ dbs if haskey(fs, (db.paradigm, db.name))];
                     [job(p, LICENSES) for p ∈ paradigms if haskey(fs, (p, LICENSES))]]
             running[] = true
-            message[] = "Downloading in $(joinpath(root[], CORPUS_DIR))…"
+            message[] = "Downloading in $(folder)…"
 
             # the download runs in the background, so that the GUI stays responsive
             task = Threads.@spawn _runJobs!(jobs; nDownloads)
@@ -250,6 +288,7 @@ function _downloadDB(; nDownloads::Int = 4)
                 message[] = istaskfailed(task) ? "✗ The download has been interrupted (see the REPL)." :
                             nFailed > 0 || licFailed ? "⚠️ Download terminated, failed for $(nFailed) database(s)$(licFailed ? " and for the licenses" : "") (see the REPL)." :
                             "✓ Download terminated."
+                message[] *= _registerDownload(folder, jobs)
                 setVersionMessage(filtered[], destination[], files[])
                 running[] = false
             end
@@ -262,6 +301,8 @@ function _downloadDB(; nDownloads::Int = 4)
             txt = "$(length(sel)) of $(length(dbs)) databases selected, $(_fmtSize(sum(db -> something(_size(fs, db), 0), sel; init = 0)))"
             nUnknown > 0 ? txt * " (size unknown for $(nUnknown))" : txt
         end
+
+        recordText = map((p, mi, p300) -> _recordText(p == :MI ? mi : p300), dropdown.value, recordState[:MI], recordState[:P300])
 
         # Formats the filtered database list into a styled Bonito dashboard table.
         displayList = map(filtered, files, destination) do dbs, fs, dest
@@ -325,6 +366,7 @@ function _downloadDB(; nDownloads::Int = 4)
                                  download_button, DOM.div(message; style = message_style))),
                 D.Card(D.FlexCol(D.Title("Selected Databases "),
                                  DOM.div(selectionSummary),
+                                 DOM.div(recordText; style = message_style),
                                  DOM.div(DOM.progress(; value = totalProgress, max = 1, style = total_progress_style),
                                          DOM.div(totalText; style = message_style);
                                          hidden = map(t -> isempty(t), totalText)),

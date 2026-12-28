@@ -12,8 +12,7 @@ struct DBMeta
     oldName :: String
 end
 
-# Name of the corpus folder. Its default location is the homedir (as `~/mne_data` for MOABB),
-# so that it does not depend on the Julia or package installation.
+# Name of the corpus folder created by the GUI, in the homedir unless another folder is chosen or registered.
 const CORPUS_DIR = "FII_BCI_Corpus"
 
 # Zenodo API URLs of the latest version of the MI and P300 records, given by their concept records
@@ -390,52 +389,142 @@ function _runJobs!(jobs::Vector{_Job}; deleteZip::Bool = true, nDownloads::Int =
 end
 
 
+# File of the homedir holding the path of the corpus. It depends neither on the Julia nor on the package version,
+# and `homedir()` exists on all platforms. The path is evaluated at call time, not at precompilation time.
+_configFile() = joinpath(homedir(), ".FIIBCIcorpus.json")
+
+# Corpus folder registered by `registerCorpus`, existing or not, or `nothing`.
+# As in `_readVersions`, the file is not read with `JSON.parsefile`, which locks it on Windows with JSON 0.21.
+function _registeredDir()
+    file = _configFile()
+    isfile(file) || return nothing
+    try
+        return String(JSON.parse(read(file, String))["corpus"])
+    catch e
+        @warn "FIIBCIcorpus.DownloadFII: file $(file), holding the path of the FII BCI Corpus, cannot be read and is ignored" exception = e
+        return nothing
+    end
+end
+
+# Registered corpus folder or, if none is registered, folder *FII_BCI_Corpus* of the homedir; `nothing` if it does not exist.
+# A registered folder that has disappeared (e.g., on an external drive) is not silently replaced by the one of the homedir.
+function _findCorpus()
+    dir = something(_registeredDir(), joinpath(homedir(), CORPUS_DIR))
+    return isdir(dir) ? dir : nothing
+end
+
+function _notFoundMessage()
+    dir = _registeredDir()
+    return (isnothing(dir) ? "no folder of the FII BCI Corpus is registered on this computer." :
+                             "the registered folder of the FII BCI Corpus does not exist (any more): $(dir)") * """
+
+    - If you have already downloaded the corpus, run `registerCorpus(path)`, where `path` is the folder holding subfolders MI and/or P300.
+    - Otherwise, run `downloadDB()` to download it with the GUI: its folder is registered at the end of the download."""
+end
+
+_isParadigm(name) = name ∈ ("MI", "P300")
+_hasParadigm(dir) = any(p -> isdir(joinpath(dir, p)), ("MI", "P300"))
+_hasDB(dir) = any(db -> isdir(joinpath(dir, db.name)) || isdir(joinpath(dir, db.oldName)), DB_CATALOG)
+
+# Corpus folder (i.e., holding `MI` and/or `P300`) meant by a user giving folder `path`, which may be
+# the corpus folder, the folder of a paradigm, or the folder where the corpus folder is or is to be created.
+function _corpusFolder(path::AbstractString)
+    path = normpath(abspath(expanduser(path)))
+    isempty(basename(path)) && (path = dirname(path)) # trailing separator
+    _hasParadigm(path) && return path
+    _isParadigm(basename(path)) && _hasDB(path) && return dirname(path)
+    sub = joinpath(path, CORPUS_DIR)
+    return isdir(sub) || basename(path) != CORPUS_DIR ? sub : path
+end
+
+
 """
 ```julia
-function corpusDir()
+function registerCorpus(path::String)
 ```
 
-Return the default directory of the
-[FII BCI corpus](@ref "FII BCI Corpus Overview"),
-that is, folder *FII_BCI_Corpus* in the *homedir* (e.g., `C:\\Users\\Name\\FII_BCI_Corpus` on Windows),
-where [`downloadDB`](@ref) downloads it by default.
+Register `path` as the folder of the
+[FII BCI corpus](@ref "FII BCI Corpus Overview") on this computer.
 
-If this folder does not exist, a warning is printed and `nothing` is returned. In an interactive session,
-the user is first asked in the REPL whether to launch the GUI of [`downloadDB`](@ref) to download the corpus.
-Since the download runs in the background, call `corpusDir()` again once it has ended.
+Use this function if you have already downloaded the corpus, for example manually, or if you have moved its folder.
+There is no need to call it after a download with the GUI of [`downloadDB`](@ref), which does it.
 
-If the corpus has been downloaded in another folder, that folder must be given explicitly
-to the functions using it (e.g., argument `corpusdir` of
-[`selectDB`](@ref FIIBCIcorpus.Database.selectDB)).
+The path is written in file *.FIIBCIcorpus.json* of the *homedir* (e.g., `C:\\Users\\Name\\.FIIBCIcorpus.json` on Windows),
+thus it is found by [`dirCorpus`](@ref) and [`selectDB`](@ref FIIBCIcorpus.Database.selectDB) in all Julia sessions, also after
+updating Julia or the package. Only one folder is registered: a new one replaces the previous one.
+
+**Arguments**
+- `path`: the folder holding the subfolders of the paradigms, *MI* and/or *P300*, wherein each database has its own folder:
+
+```
+path
+├── MI
+│   ├── AlexMI-None
+│   └── ...
+└── P300
+    ├── bi2012-Training
+    └── ...
+```
+The folder holding folder *FII_BCI_Corpus* and the folder of a paradigm are accepted as well.
+
+**Return** the path of the registered folder as a `String`. An error is thrown if no folder *MI* or *P300* is found.
+
+**See Also** [`dirCorpus`](@ref), [`downloadDB`](@ref)
+
+**Example**
+```julia
+using FIIBCIcorpus
+
+registerCorpus(joinpath(homedir(), "Documents", "My Data", "FII_BCI_Corpus"))
+
+# on Windows, use `raw` to paste a path as it is, without doubling the backslashes
+registerCorpus(raw"C:\\Users\\Name\\Documents\\My Data\\FII_BCI_Corpus")
+
+DB_MI = selectDB(:MI; classes = ["left_hand", "right_hand"]);
+```
+"""
+function registerCorpus(path::String)
+    dir, old = _corpusFolder(path), _registeredDir()
+    _hasParadigm(dir) || throw(ArgumentError("FIIBCIcorpus.DownloadFII, function registerCorpus: the FII BCI Corpus has not been found in $(path). " *
+        "Pass the folder holding subfolders MI and/or P300, wherein each database has its own folder (e.g., MI/AlexMI-None)"))
+    write(_configFile(), JSON.json(Dict("corpus" => dir)))
+    @info "The folder of the FII BCI Corpus is registered: $(dir)" * (old ∈ (nothing, dir) ? "" : "\nIt replaces $(old)")
+    return dir
+end
+
+
+"""
+```julia
+function dirCorpus()
+```
+
+Return the folder of the
+[FII BCI corpus](@ref "FII BCI Corpus Overview") on this computer, that is, the folder registered by
+[`downloadDB`](@ref) at the end of a download or by [`registerCorpus`](@ref).
+
+If no folder has ever been registered, folder *FII_BCI_Corpus* in the *homedir*
+(e.g., `C:\\Users\\Name\\FII_BCI_Corpus` on Windows) is returned if it exists.
+
+If the corpus is not found, a warning explains how to register or download it and `nothing` is returned.
+In interactive sessions, this warning is also printed when the package is loaded.
 
 **Return** the path of the corpus as a `String`, or `nothing` if it is not found.
 
-**See Also** [`downloadDB`](@ref)
+**See Also** [`registerCorpus`](@ref), [`downloadDB`](@ref)
 
 **Example**
 ```julia
 using FIIBCIcorpus
 
 # get the full path of all .npz (data) files of database AlexMI-None
-db = loadDB(joinpath(corpusDir(), "MI", "AlexMI-None"))
+db = loadDB(joinpath(dirCorpus(), "MI", "AlexMI-None"))
 
 # process the data file by file ...
 
 ```
 """
-function corpusDir()
-    path = joinpath(homedir(), CORPUS_DIR)
-    isdir(path) && return path
-
-    @warn "FIIBCIcorpus.DownloadFII, function corpusDir: the FII BCI Corpus has not been found in its default location $(path)."
-    # no prompt in non-interactive sessions (scripts, tests, CI), which would block on stdin
-    isinteractive() || return nothing
-
-    print("The GUI to download the FII BCI Corpus is about to be launched. Proceed? [y/n] ")
-    if lowercase(strip(readline())) ∈ ("y", "yes")
-        # the GUI is not displayed automatically when called from inside a function
-        display(downloadDB())
-        @info "Once the download has ended, call the function again."
-    end
-    return nothing
+function dirCorpus()
+    dir = _findCorpus()
+    isnothing(dir) && @warn "FIIBCIcorpus.DownloadFII, function dirCorpus: $(_notFoundMessage())"
+    return dir
 end

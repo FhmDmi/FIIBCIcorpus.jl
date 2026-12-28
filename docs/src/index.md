@@ -28,7 +28,10 @@ then hit the 'back' keyboard key to exit the REPL package manager mode.
 ```julia
 using FIIBCIcorpus
 
-downloadDB() # run the GUI to download the corpus in the homedir
+downloadDB() # run the GUI to download the corpus
+
+# or, if you have already downloaded it, register its folder (once)
+registerCorpus("path/to/FII_BCI_Corpus")
 ```
 
 Read the [next page](@ref "FIIBCIcorpus") of this documentation for general informations.

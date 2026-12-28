@@ -167,8 +167,14 @@ end
     end
     @test_throws ErrorException infoDB(dir)
 
-    # no .npz file: error
-    @test_logs (:warn,) @test_throws ErrorException infoDB(mktempdir())
+    # no .npz file: error naming the folder
+    dir = mktempdir()
+    @test_logs (:warn,) @test_throws dir infoDB(dir)
+
+    # files without extension (e.g., LICENSE) are ignored
+    dir = cp(PA, joinpath(mktempdir(), "PA"))
+    touch(joinpath(dir, "LICENSE"))
+    @test length(infoDB(dir).files) == 2
 end
 
 
@@ -284,16 +290,55 @@ end
 
 
 @testset "selectDB default corpus" begin
-    # the corpus is searched in its default location homedir()/FII_BCI_Corpus
+    # no folder is registered: the corpus is searched in homedir()/FII_BCI_Corpus
     withHome(dirname(CORPUS)) do
         @test dbNames(selectDB(:MI; classes = ["left_hand"], summarize = false)) == Set(["MIB"])
         @test dbNames(selectDB(:P300; summarize = false)) == Set(["PA"])
     end
 
-    # corpus not found: `corpusDir` warns (no prompt in non-interactive sessions) and selectDB throws
+    # corpus not found: selectDB throws, explaining how to register or download it
     withHome(mktempdir()) do
-        @test_logs (:warn,) @test_throws ArgumentError selectDB(:MI)
+        @test_throws ArgumentError selectDB(:MI)
+        @test_throws "registerCorpus(path)" selectDB(:MI)
+        @test_throws "downloadDB()" selectDB(:MI)
     end
+
+    # corpus downloaded in another folder and registered (example of the Eegle Tutorial ML 2)
+    dir = joinpath(mkpath(joinpath(mktempdir(), "Documents", "My Data", "EEG data")), "FII_BCI_Corpus")
+    cp(CORPUS, dir)
+    withHome(mktempdir()) do
+        registerCorpus(dir)
+        classes = ["feet", "right_hand"]
+        DBs = selectDB(:MI; classes, inclusion = (("tpc", x -> minimum(values(x)) > 15),))
+        @test dbNames(DBs) == Set(["MIA"])
+        @test length(DBs[1].files) == 3
+        @test all(f -> startswith(f, dir), DBs[1].files)
+        @test dbNames(selectDB(:P300; summarize = false)) == Set(["PA"])
+    end
+end
+
+
+@testset "selectDB folder layouts" begin
+    sel(dir) = selectDB(dir, :MI; classes = ["left_hand", "right_hand"], summarize = false)
+
+    # corpus folder nested in another one (FII_BCI_Corpus chosen in the GUI, versions earlier than 0.2.0)
+    dir = mkpath(joinpath(mktempdir(), "My Data", "FII_BCI_Corpus"))
+    cp(CORPUS, joinpath(dir, "FII_BCI_Corpus"))
+    @test dbNames(sel(dir)) == dbNames(sel(dirname(dir * "/FII_BCI_Corpus/MI"))) == Set(["MIB"])
+
+    # archive unzipped manually in a folder with the same name; the folders without .npz files are ignored with a warning
+    dir = mktempdir()
+    mkpath(joinpath(dir, "MI", "MIB"))
+    cp(MIB, joinpath(dir, "MI", "MIB", "MIB"))
+    mkpath(joinpath(dir, "MI", "Empty"))
+    dbs = @test_logs (:warn, r"ignored.*Empty"s) match_mode = :any sel(dir)
+    @test dbNames(dbs) == Set(["MIB"])
+    @test length(dbs[1].files) == 2
+
+    # paradigm not downloaded: the error tells what is searched and where
+    dir = mktempdir()
+    cp(joinpath(CORPUS, "P300"), joinpath(dir, "P300"))
+    @test_throws "No MI database found in the directory: $dir" sel(dir)
 end
 
 

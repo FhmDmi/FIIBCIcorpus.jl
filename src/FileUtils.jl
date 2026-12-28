@@ -16,7 +16,7 @@ else
     for (root, dirs, files) in walkdir(dir)
         if root==dir
             for file in files
-                if ext==() || ( lowercase(string(file[last(findlast(".", file)): end])) ∈ ext )
+                if ext==() || ( lowercase(splitext(file)[2]) ∈ ext )
                     if occursin(isin, file) # if isin=="" this is always true
                         push!(S, joinpath(root, file)) # complete path and file name
                     end

@@ -15,4 +15,15 @@ include("DownloadFII.jl");      @reexport using .DownloadFII
 # modules with internal dependencies
 include("Database.jl");         @reexport using .Database
 
+# Warn if the FII BCI Corpus is not found. Not in scripts, tests and precompilation, which are not interactive.
+function __init__()
+    isinteractive() || return nothing
+    try
+        DownloadFII.dirCorpus()
+    catch e # e.g., folder on a network drive that cannot be accessed: the package (and Eegle) must load anyway
+        @warn "FIIBCIcorpus: the folder of the FII BCI Corpus cannot be accessed" exception = e
+    end
+    return nothing
+end
+
 end # module

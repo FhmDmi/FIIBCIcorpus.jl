@@ -181,7 +181,7 @@ function infoDB(dbDir)
     for (i, f) ∈ enumerate(files)
         splitext(f)[2]≠".npz" && deleteat!(files, i)
     end
-    length(files)==0 && error("FIIBCIcorpus.Database, function `infoDB`: there are no .npz files in the list of files passed as argument")
+    length(files)==0 && error("FIIBCIcorpus.Database, function `infoDB`: there are no .npz files (with their .yml file) in folder $dbDir")
 
     # read one YAML file to find out the type of dictionary values
     filename = files[1]
@@ -648,6 +648,12 @@ function _filter(files::Vector{String},
     return valid_indices, files_info
 end
 
+_hasNPZ(dir) = isdir(dir) && any(f -> lowercase(splitext(f)[2]) == ".npz", readdir(dir))
+
+# Folder holding the files of database `dir`: `dir` itself or its subfolder with the same name
+# (archive unzipped in a folder named as the archive); `nothing` if there are no .npz files.
+_dataDir(dir) = (dirs = filter(_hasNPZ, [dir, joinpath(dir, basename(dir))]); isempty(dirs) ? nothing : first(dirs))
+
 """
 ```julia
 function selectDB([corpusdir    :: String,] # may be omitted
@@ -672,9 +678,12 @@ wherein the `InfoDB.files` field lists the included sessions only.
     If a folder with the same name of the paradigm (for example: "MI") is found in `corpusdir`, the search starts therein
     and not in `corpusdir`. This way you can use the same `corpusdir` for all paradigms.
 
-    If you want to use the [FII BCI corpus](@ref "FII BCI Corpus Overview") and you have downloaded it in its default location (*homedir*/FII_BCI_Corpus) using the provided GUI — see [`downloadDB`](@ref FIIBCIcorpus.DownloadFII.downloadDB) —, you can simply
-    omit this argument; **FIIBCIcorpus** will automatically search within the FII BCI Corpus directory — see [`corpusDir`](@ref FIIBCIcorpus.DownloadFII.corpusDir).
-    If the corpus is not found there, you are asked whether to launch the download GUI.
+    If you want to use the [FII BCI corpus](@ref "FII BCI Corpus Overview") and you have downloaded it using the provided GUI — see [`downloadDB`](@ref FIIBCIcorpus.DownloadFII.downloadDB) —
+    or registered its folder — see [`registerCorpus`](@ref FIIBCIcorpus.DownloadFII.registerCorpus) —, you can simply
+    omit this argument; **FIIBCIcorpus** will automatically search within the FII BCI Corpus directory — see [`dirCorpus`](@ref FIIBCIcorpus.DownloadFII.dirCorpus).
+
+    The folders without *.npz* files are ignored with a warning, except a database extracted in a subfolder with the same name
+    (e.g., `AlexMI-None/AlexMI-None`), as some programs do when unzipping an archive: this subfolder is then used.
 
 !!! note "New versions of the corpus"
     Once per Julia session and folder, `selectDB` warns if a new version of the selected databases of the FII BCI corpus
@@ -800,9 +809,11 @@ function selectDB(corpusdir     :: String,
         inclusion = (inclusion,)
     end
 
-    # Check if there's a paradigm subfolder and move to it if it exists
-    paradigmDir = joinpath(corpusdir, string(paradigm))
-    isdir(paradigmDir) && (corpusdir = paradigmDir)
+    # Check if there's a paradigm subfolder, also in a nested corpus folder, and move to it if it exists
+    for dir ∈ (corpusdir, joinpath(corpusdir, FIIBCIcorpus.DownloadFII.CORPUS_DIR))
+        paradigmDir = joinpath(dir, string(paradigm))
+        isdir(paradigmDir) && (corpusdir = paradigmDir; break)
+    end
     !isdir(corpusdir) && error("FIIBCIcorpus.Database, function `selectDB`: the provided directory `corpusdir` is not valid. Please check: $corpusdir") 
 
     # the licenses of the FII BCI corpus and the databases of its versions published before December 2026 are not candidates
@@ -813,6 +824,13 @@ $(join(oldDirs, "
     dbDirs = filter(d -> basename(d) != FIIBCIcorpus.DownloadFII.LICENSES && d ∉ oldDirs,
                     FIIBCIcorpus.FileUtils._getFoldersInDir(corpusdir))
     isempty(dbDirs) && error("FIIBCIcorpus.Database, function `selectDB`: No database found in the directory: $corpusdir")
+
+    # a folder without .npz files is not a database: it must not prevent the use of the others
+    noData = filter(d -> isnothing(_dataDir(d)), dbDirs)
+    dbDirs = [_dataDir(d) for d ∈ dbDirs if d ∉ noData]
+    isempty(dbDirs) && error("FIIBCIcorpus.Database, function `selectDB`: No $(paradigm) database found in the directory: $corpusdir. " *
+        "It must hold the folders of the databases, or a folder $(paradigm) holding them, but there are no .npz files in its folders: $(join(basename.(noData), ", "))")
+    isempty(noData) || @warn "FIIBCIcorpus.Database, function `selectDB`: the following folders do not contain any .npz file and are ignored:\n$(join(noData, "\n"))"
 
     # Check paradigm and classes requirements - no error for MI/ERP without classes
     if (paradigm == :MI || paradigm == :ERP) && isnothing(classes)
@@ -983,9 +1001,9 @@ function selectDB(paradigm      :: Symbol;
                   summarize     :: Bool = true,
                   verbose       :: Bool = false)
 
-    corpusdir = FIIBCIcorpus.DownloadFII.corpusDir() # default location: homedir()/FII_BCI_Corpus
+    corpusdir = FIIBCIcorpus.DownloadFII._findCorpus() # as `dirCorpus`, without warning
     if isnothing(corpusdir)
-        throw(ArgumentError("FIIBCIcorpus.Database, function `selectDB`: the FII BCI Corpus has not been found in its default location $(joinpath(homedir(), "FII_BCI_Corpus")). Download it running `downloadDB()`, then call this function again, or pass the corpus folder as argument `corpusdir`"))
+        throw(ArgumentError("FIIBCIcorpus.Database, function `selectDB`: $(FIIBCIcorpus.DownloadFII._notFoundMessage())"))
     else
         selectDB(corpusdir, paradigm; classes, inclusion, summarize, verbose)
     end

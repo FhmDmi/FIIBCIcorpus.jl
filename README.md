@@ -37,7 +37,10 @@ Execute the following command in Julia's REPL:
 ```julia
 using FIIBCIcorpus
 
-downloadDB() # run the GUI to download the corpus in the homedir
+downloadDB() # run the GUI to download the corpus
+
+# or, if you have already downloaded it, register its folder (once)
+registerCorpus("path/to/FII_BCI_Corpus")
 
 # select the MI sessions featuring classes "left_hand" and "right_hand",
 # with more than 30 trials per class

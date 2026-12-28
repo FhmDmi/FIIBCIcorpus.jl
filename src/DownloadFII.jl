@@ -11,14 +11,15 @@ include(joinpath("GUIs", "downloadDB", "DB_download_interface.jl"))
 
 export
     downloadDB,
-    corpusDir # from GUIs\downloadDB\db_catalog.jl
+    registerCorpus, # from GUIs\downloadDB\db_catalog.jl
+    dirCorpus   # from GUIs\downloadDB\db_catalog.jl
 
 
 """
 ```julia
 
 (1)
-function downloadDB(; nDownloads::Int = 4)
+function downloadDB(; nDownloads::Int = 4, browser::Bool = false)
 
 (2)
 function downloadDB(url::String, dest::String = homedir(); nDownloads::Int = 4)
@@ -34,7 +35,8 @@ Open an interactive GUI to select and download databases from the FII BCI Corpus
     The size of the corpus on disk is **36.6 GB** for MI and **14.2 GB** for P300.
 
 The GUI will open in the primary HTML display found in the Julia display stack, which typically
-is VS Code if you use it or the default web-browser. It looks like this:
+is VS Code if you use it or the default web-browser. If you don't see it, use `downloadDB(browser = true)`
+to open it in the default web-browser. It looks like this:
 
 ![Figure GUI_downloadDB](assets/GUI_downloadDB.png)
 
@@ -47,16 +49,18 @@ the size of their ZIP archive (read from the latest version of the Zenodo record
 (✓ if already present). The check box at the beginning of each row selects the databases to be downloaded
 (all by default); the number and the total size of the selected databases are displayed above the table.
 
-The databases are downloaded in the folder *FII_BCI_Corpus* created in the *homedir*
-(e.g., `C:\\Users\\Name\\FII_BCI_Corpus` on Windows), in subfolder *MI* or *P300*.
+The databases are downloaded in subfolder *MI* or *P300* of the corpus folder displayed in the GUI. This is the registered
+folder of the corpus, if any (see [`registerCorpus`](@ref)), otherwise folder *FII_BCI_Corpus* created in the *homedir*
+(e.g., `C:\\Users\\Name\\FII_BCI_Corpus` on Windows).
 Each database is extracted in a folder named `Database-Subset`, e.g., `Cho2017-None` (a database without subset),
 `BNCI2014002-Train` or `Cattan2019-Personal Computer (PC)`. The licenses of the databases are always downloaded
 with them, in subfolder *licenses* of the paradigm folder.
-This is the default location where [`corpusDir`](@ref) and [`selectDB`](@ref FIIBCIcorpus.Database.selectDB) look for the corpus.
 
-The **Choose path** button invokes a folder selection window to choose another folder where the corpus is to be downloaded.
-In this case, the folder must be passed explicitly as argument `corpusdir` to function
-[`selectDB`](@ref FIIBCIcorpus.Database.selectDB).
+The **Choose path** button invokes a folder selection window to choose where the corpus is to be downloaded:
+either an existing corpus folder, or any other folder, wherein folder *FII_BCI_Corpus* is created.
+
+At the end of the download, the corpus folder is registered, so that [`dirCorpus`](@ref) and
+[`selectDB`](@ref FIIBCIcorpus.Database.selectDB) find it in all Julia sessions, wherever it is.
 
 !!! warning "Folder selection window"
     The folder selection window may open minimized. Check the task bar if you don't see it.
@@ -107,10 +111,11 @@ is printed when the download has ended.
     The databases pertaining to the MI and P300 paradigm must be downloaded separately.
 
 !!! tip "Using the FII BCI Corpus"
-    Once the corpus is downloaded in the default location, **FIIBCIcorpus** finds it automatically. Therefore, omitting the argument `corpusdir` while using function
+    Once the corpus is downloaded with the GUI, **FIIBCIcorpus** finds it automatically. Therefore, omitting the argument `corpusdir` while using function
     [`selectDB`](@ref FIIBCIcorpus.Database.selectDB)
-    will automatically point to the FII BCI corpus. Since the location does not depend on the Julia or package installation,
-    there is no need to download the corpus again after updating them.
+    will automatically point to the FII BCI corpus. Since the path of the corpus is written in the *homedir*,
+    there is no need to download the corpus again after updating Julia or the package. If you have downloaded the corpus manually
+    or moved its folder, use [`registerCorpus`](@ref).
 
 (2) **Direct download of a single [Zenodo](https://zenodo.org/) record**
 
@@ -122,7 +127,8 @@ as in the GUI: each database is extracted in its own folder, the ZIP archives ar
 whose folder exists already in `dest` are skipped and up to `nDownloads` databases are downloaded at the same time.
 The version of the downloaded archives is recorded in file *corpus_version.json* of folder `dest`.
 The other files of the record (e.g., documentation) are not downloaded. The archive *licenses.zip* of the record
-is extracted in folder *licenses*.
+is extracted in folder *licenses*. Folder `dest` is not registered as the corpus folder: to use it as such,
+download each record in subfolder *MI* or *P300* of the same folder, then pass this folder to [`registerCorpus`](@ref).
 
 A progress indicator is displayed in the REPL throughout the download and extraction process.
 
@@ -134,7 +140,7 @@ This is the same as (2), but for a vector of Zenodo record URLs.
     A time out of three hours is enforced for the download of each database. If your connection requires more than that
     for a large database, consider downloading and unzipping such a database from Zenodo.
 
-**See Also** [`corpusDir`](@ref)
+**See Also** [`registerCorpus`](@ref), [`dirCorpus`](@ref)
 
 **Examples**
 ```julia
@@ -142,13 +148,19 @@ using FIIBCIcorpus
 
 downloadDB() # run the GUI
 
+downloadDB(browser = true) # run the GUI in the default web-browser
+
 downloadDB("https://zenodo.org/records/17305329")
 
 downloadDB(["url1", "url2"], "/path/to/folder")
 ```
 """
-function downloadDB(; nDownloads::Int = 4)
-    _downloadDB(; nDownloads)
+function downloadDB(; nDownloads::Int = 4, browser::Bool = false)
+    app = _downloadDB(; nDownloads)
+    @info "Opening the GUI to download the FII BCI Corpus." * (browser ? "" : " If you don't see it, run `downloadDB(browser = true)`.")
+    # displayed here, so that the GUI is shown also if the line ends with a semicolon or in a script or function
+    browser ? display(Bonito.HTTPServer.BrowserDisplay(), app) : display(app)
+    return nothing
 end
 
 
